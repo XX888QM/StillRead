@@ -13,9 +13,15 @@ struct AppSettingsView: View {
         return "\(short) (\(build))"
     }
 
+    /// 显示界面**实际**用的那门语言，而不是系统首选语言：
+    /// 系统设成 App 不支持的语言（比如波兰语）时界面会兜底成英文，这里也得跟着说英文，别误导。
+    /// 用完整标识符（zh-Hant / pt-BR）而不是只取语言码，否则繁体用户看到的是「中文」、
+    /// 巴西用户看到的是「葡萄牙文」，分不清是哪一版
     private var languageName: String {
-        let code = Locale.current.language.languageCode?.identifier ?? "en"
-        return Locale.current.localizedString(forLanguageCode: code) ?? code
+        let identifier = Bundle.main.preferredLocalizations.first ?? "en"
+        let display = Locale.current.localizedString(forIdentifier: identifier)
+            ?? Locale.current.localizedString(forLanguageCode: identifier)
+        return display ?? identifier
     }
 
     var body: some View {

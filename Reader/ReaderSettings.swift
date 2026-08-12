@@ -99,6 +99,7 @@ struct ReaderSettingsSheet: View {
     @AppStorage(SettingsKey.fontName) private var fontRaw = ReadFont.system.rawValue
     @AppStorage(SettingsKey.margin) private var margin = 26.0
     @AppStorage(SettingsKey.autoScrollSpeed) private var autoScrollSpeed = 1.0
+    @AppStorage(SettingsKey.speechRate) private var speechRate = 1.0
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -147,6 +148,15 @@ struct ReaderSettingsSheet: View {
                     Slider(value: $autoScrollSpeed, in: 0.5...3.0, step: 0.25)
                         .accessibilityLabel(Text("Auto-Scroll Speed"))
                     Text(String(format: String(localized: "%.2fx"), autoScrollSpeed))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+
+                // 原来语速只在「正在朗读」的控制条上才有，没开始念之前没法预调，
+                // 而设置入口的说明里又写了能调朗读，对不上
+                Section("Speed") {
+                    Slider(value: $speechRate, in: 0.5...2.0, step: 0.1)
+                        .accessibilityLabel(Text("Speed"))
+                    Text(String(format: String(localized: "%.2fx"), speechRate))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 

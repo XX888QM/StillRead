@@ -179,7 +179,10 @@ struct BookshelfView: View {
                 }
                 if streak > 0 {
                     Label {
-                        Text(String(format: String(localized: "%d-day streak"), streak))
+                        // localizedStringWithFormat 才会走复数规则；String(format:) 不会，
+                        // 数字是 1 的时候西语/法语/德语/俄语会显示成「1 天们连续」那种病句
+                        Text(String.localizedStringWithFormat(
+                            NSLocalizedString("%d-day streak", comment: "连续阅读天数"), streak))
                     } icon: {
                         Image(systemName: "flame.fill")
                     }

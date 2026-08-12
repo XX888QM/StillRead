@@ -44,7 +44,9 @@ struct BookSearchView: View {
                 }
             }
             .navigationTitle(hits.isEmpty ? Text("Search in Book")
-                                          : Text(String(format: String(localized: "%d results"), hits.count)))
+                                          : Text(String.localizedStringWithFormat(
+                                              NSLocalizedString("%d results", comment: "搜索命中条数"),
+                                              hits.count)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
