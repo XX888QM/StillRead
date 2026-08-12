@@ -35,15 +35,15 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # 邮件、浏览器和其他 App 的「打开方式」里能选 StillRead
         CFBundleDocumentTypes:
-          - CFBundleTypeName: EPUB 电子书
+          - CFBundleTypeName: EPUB Book
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.idpf.epub-container]
-          - CFBundleTypeName: PDF 文档
+          - CFBundleTypeName: PDF Document
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [com.adobe.pdf]
-          - CFBundleTypeName: 纯文本
+          - CFBundleTypeName: Plain Text
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.plain-text]

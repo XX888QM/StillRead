@@ -9,12 +9,16 @@ enum Zip {
         case notZip
         case corrupt(String)
 
+        /// 给用户看的：一律说"文件无效"，别把内部条目名/偏移量甩给用户
         var errorDescription: String? {
+            NSLocalizedString("Not a valid EPUB or ZIP file.", comment: "")
+        }
+
+        /// 给开发看的：坏在哪一条上。用户界面不显示，排查时打日志用
+        var debugDetail: String {
             switch self {
-            case .notZip:
-                return NSLocalizedString("Not a valid EPUB or ZIP file.", comment: "")
-            case .corrupt:
-                return NSLocalizedString("Not a valid EPUB or ZIP file.", comment: "")
+            case .notZip: return "no end-of-central-directory record"
+            case .corrupt(let what): return "corrupt: \(what)"
             }
         }
     }
