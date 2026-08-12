@@ -37,6 +37,8 @@ struct EpubReaderView: View {
     @State private var autoScrollTick = 0
     /// 从搜索结果跳过来时要在页面里定位的「第几次出现的这个词」
     @State private var searchJump: SearchJump?
+    /// 语速改动的防抖句柄，见下面 onChange(of: speechRateMultiplier)
+    @State private var rateApplyTask: Task<Void, Never>?
 
     // ponytail: 一次查出所有书的标记再按 bookID 过滤。个人书库量级很小，
     // 省掉为了 @Query 谓词专门写一个 init；哪天标记上千条再换成带谓词的查询
@@ -107,8 +109,19 @@ struct EpubReaderView: View {
         .toolbar(.hidden, for: .navigationBar)
         .tint(Color.accentColor)
         .task { await load() }
-        .onDisappear { speech.stop(); save() }
+        .onDisappear { rateApplyTask?.cancel(); speech.stop(); save() }
         .onChange(of: scenePhase) { _, phase in if phase == .background { speech.stop() } }
+        .onChange(of: speechRateMultiplier) { _, rate in
+            // 设置面板里的语速是连续滑块，从 0.5 拖到 2.0 会连续触发十几次；
+            // 改语速要把整章重新入队，每一步都应用就会听到朗读一顿一顿地重启。
+            // 停手 0.35 秒再应用一次
+            rateApplyTask?.cancel()
+            rateApplyTask = Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                speech.setRateMultiplier(rate)
+            }
+        }
         .sheet(isPresented: $showSettings) { ReaderSettingsSheet() }
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showSearch) {
@@ -496,9 +509,10 @@ struct EpubReaderView: View {
         if autoScrolling { speech.stop() }
     }
 
+    /// 只改存储值，实际应用交给上面的 onChange（那里做了防抖）。
+    /// 别在这儿再直接调一次 setRateMultiplier，否则一次点击会重排两遍队列
     private func adjustSpeechRate(_ delta: Double) {
         speechRateMultiplier = min(2.0, max(0.5, speechRateMultiplier + delta))
-        speech.setRateMultiplier(speechRateMultiplier)
     }
 
     // MARK: - 书签 / 划线
