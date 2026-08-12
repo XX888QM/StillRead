@@ -7,8 +7,10 @@ DerivedData/
 *.dSYM.zip
 *.dSYM
 
-# xcodegen 生成的工程文件（改 project.yml 后跑 xcodegen generate 重建）
-Reader.xcodeproj/
+# xcodegen 生成的工程：project.pbxproj 要提交（发版规则），
+# 其余（工作区、用户配置）忽略；改完 project.yml 记得跑 xcodegen generate
+Reader.xcodeproj/*
+!Reader.xcodeproj/project.pbxproj
 
 # Xcode 用户级配置
 xcuserdata/
