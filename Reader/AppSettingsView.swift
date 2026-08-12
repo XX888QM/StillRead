@@ -7,10 +7,9 @@ struct AppSettingsView: View {
     @State private var showReadingSettings = false
     @State private var showResetConfirmation = false
 
+    /// 只显示版本号，不显示括号里的构建号——用户不关心，看着也乱
     private var version: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "\(short) (\(build))"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
     }
 
     /// 显示界面**实际**用的那门语言，而不是系统首选语言：

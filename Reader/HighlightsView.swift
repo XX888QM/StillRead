@@ -74,7 +74,9 @@ struct HighlightsView: View {
                         .font(.subheadline)
                         .lineLimit(3)
                         .foregroundStyle(.primary)
-                    Text("\(place(mark)) · \(mark.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                    // verbatim：这行只是「位置 · 时间」的拼接，没有要翻译的词。
+                    // 用普通 Text 会让 Xcode 抽出一个 "%@ · %@" 的伪文案，还得给 16 种语言配翻译
+                    Text(verbatim: "\(place(mark)) · \(mark.createdAt.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
