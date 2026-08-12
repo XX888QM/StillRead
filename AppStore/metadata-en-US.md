@@ -1,0 +1,56 @@
+# StillRead 1.0 — App Store Metadata
+
+## Product
+
+- Name: `StillRead`
+- Subtitle: `Private EPUB, PDF & TXT`
+- Primary category: `Books`
+- Secondary category: `Utilities`
+- Bundle ID: `com.yunxin.stillread`
+- Version: `1.0`
+- Build: `2`
+- Business model: Paid app, one-time purchase
+- Base storefront: United States
+- Intended U.S. price: `$0.99`
+- Availability: All selected storefronts except Mainland China
+
+## Promotional Text
+
+One-time purchase. No subscriptions, ads, accounts, or tracking. Your books stay on your device.
+
+## Description
+
+StillRead is a private, offline reader for EPUB, PDF, and TXT files.
+
+Import books from Files, Mail, Safari, or Finder file sharing and read without creating an account. Your books, reading progress, bookmarks, highlights, and settings stay on your device.
+
+Features:
+
+- EPUB, PDF, and TXT support
+- Reading progress and continue-reading shortcut
+- Bookmarks and highlights
+- Search inside EPUB and TXT books
+- Adjustable fonts, spacing, margins, and reading themes
+- On-device read aloud and auto-scroll
+- Reading-time estimates and simple reading statistics
+- No ads, subscriptions, analytics, or third-party SDKs
+
+Pay once. Read forever.
+
+## Keywords
+
+ebook,reader,epub,pdf,txt,offline,private,books,read aloud,highlights
+
+## URLs
+
+- Privacy Policy: `https://www.yunxinzc.com/stillread.html#privacy`
+- Support URL: `https://www.yunxinzc.com/stillread.html#support`
+- Support Email: `yunxin@yunxinzc.com`
+
+## App Review Notes
+
+StillRead is a completely offline document reader. It has no account, login, backend, advertising, analytics, or in-app purchases. The app itself is sold as a one-time paid download.
+
+To test: open the app, tap the plus button, and import the attached TXT sample or any EPUB, PDF, or TXT file from Files. EPUB and TXT support highlights, search, read aloud, themes, and auto-scroll. PDF supports reading progress, bookmarks, and document outlines when present.
+
+All user content remains on the device. Network access is not required.

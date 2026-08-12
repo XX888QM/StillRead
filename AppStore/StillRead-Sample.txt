@@ -1,0 +1,7 @@
+StillRead Review Sample
+
+StillRead is a private, offline reader for EPUB, PDF, and TXT files.
+
+Import books from Files, Mail, Safari, or Finder file sharing. Your books, reading progress, bookmarks, highlights, and settings stay on your device.
+
+This sample lets App Review verify text rendering, search, highlighting, read aloud, themes, and automatic scrolling without using copyrighted material.

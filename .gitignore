@@ -1,0 +1,22 @@
+# Xcode 构建产物
+build/
+build-*/
+DerivedData/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# xcodegen 生成的工程文件（改 project.yml 后跑 xcodegen generate 重建）
+Reader.xcodeproj/
+
+# Xcode 用户级配置
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# macOS
+.DS_Store
+
+# 自检脚本产物
+/tmp/reader-check

@@ -1,0 +1,909 @@
+import SwiftUI
+import SwiftData
+import WebKit
+
+struct EpubReaderView: View {
+    let book: Book
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+
+    @AppStorage(SettingsKey.theme) private var themeRaw = ReadTheme.light.rawValue
+    @AppStorage(SettingsKey.fontScale) private var fontScale = 1.2
+    @AppStorage(SettingsKey.lineHeight) private var lineHeight = 1.8
+    @AppStorage(SettingsKey.fontName) private var fontRaw = ReadFont.system.rawValue
+    @AppStorage(SettingsKey.speechRate) private var speechRateMultiplier = 1.0
+    @AppStorage(SettingsKey.margin) private var margin = 26.0
+    @AppStorage(SettingsKey.autoScrollSpeed) private var autoScrollSpeed = 1.0
+    @Environment(\.scenePhase) private var scenePhase
+
+    @State private var epub: Epub?
+    @State private var loadError: String?
+    @State private var chapter = 0
+    @State private var restoreRatio: Double = 0
+    @State private var currentRatio: Double = 0
+    @State private var chapterMinutes: [Double]?
+    @State private var showChrome = true
+    @State private var showSettings = false
+    @State private var showTOC = false
+    @State private var speech = SpeechService()
+    @State private var chapterParagraphs: [String] = []
+    @State private var showMarks = false
+    @State private var tappedMark: Highlight?
+    @State private var pendingScroll: ScrollTarget?
+    @State private var hasSelection = false
+    @State private var commitSignal = 0
+    @State private var showSearch = false
+    @State private var autoScrolling = false
+    @State private var autoScrollTick = 0
+    /// 从搜索结果跳过来时要在页面里定位的「第几次出现的这个词」
+    @State private var searchJump: SearchJump?
+
+    // ponytail: 一次查出所有书的标记再按 bookID 过滤。个人书库量级很小，
+    // 省掉为了 @Query 谓词专门写一个 init；哪天标记上千条再换成带谓词的查询
+    @Query private var allMarks: [Highlight]
+
+    private var theme: ReadTheme { ReadTheme(rawValue: themeRaw) ?? .light }
+    private var font: ReadFont { ReadFont(rawValue: fontRaw) ?? .system }
+    private var marks: [Highlight] { allMarks.filter { $0.bookID == book.bookID } }
+
+    var body: some View {
+        ZStack {
+            theme.bgColor.ignoresSafeArea()
+
+            if let epub, epub.chapters.indices.contains(chapter) {
+                ChapterWebView(fileURL: epub.chapters[chapter].url,
+                               readAccess: epub.root,
+                               css: css,
+                               restoreRatio: $restoreRatio,
+                               currentRatio: $currentRatio,
+                               speakParagraph: speech.state == .idle ? nil : speech.paragraphIndex,
+                               highlightsJSON: highlightsJSON,
+                               pendingScroll: $pendingScroll,
+                               commitSignal: commitSignal,
+                               autoScrollTick: autoScrollTick,
+                               autoScrollStep: autoScrollSpeed,
+                               searchJump: searchJump,
+                               onSelectionChanged: { has in
+                                   withAnimation(.easeInOut(duration: 0.15)) { hasSelection = has }
+                               },
+                               onSelection: { text, start, length in addHighlight(text, start, length) },
+                               onTapHighlight: { id in tappedMark = marks.first { $0.domID == id } },
+                               onTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } },
+                               onEdge: { forward in turn(forward ? 1 : -1) },
+                               onParagraphs: { paras in
+                                   chapterParagraphs = paras
+                                   #if DEBUG
+                                   // 联调用：xcrun simctl launch ... -openBook epub -speak 1
+                                   if ProcessInfo.processInfo.arguments.contains("-speak"),
+                                      speech.state == .idle, !paras.isEmpty {
+                                       speech.speak(paragraphs: paras, rateMultiplier: speechRateMultiplier)
+                                   }
+                                   #endif
+                                   // 章节切换时（自动翻章或用户手动翻页）如果朗读还在进行，接着念新章节
+                                   if speech.state != .idle {
+                                       speech.speak(paragraphs: paras, rateMultiplier: speechRateMultiplier)
+                                   }
+                               })
+                .ignoresSafeArea(edges: .bottom)
+                .id(chapter)
+            } else if let loadError {
+                ContentUnavailableView("Can't Open This Book", systemImage: "book.closed", description: Text(loadError))
+            } else {
+                ProgressView().controlSize(.large)
+            }
+
+            VStack(spacing: 0) {
+                if showChrome { topBar.transition(.opacity) }
+                Spacer()
+                if hasSelection { highlightButton.transition(.scale.combined(with: .opacity)) }
+                if speech.state != .idle {
+                    speechBar.transition(.opacity)
+                } else if showChrome {
+                    bottomBar.transition(.opacity)
+                }
+            }
+        }
+        .statusBarHidden(!showChrome)
+        .toolbar(.hidden, for: .navigationBar)
+        .tint(Color.accentColor)
+        .task { await load() }
+        .onDisappear { speech.stop(); save() }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { speech.stop() } }
+        .sheet(isPresented: $showSettings) { ReaderSettingsSheet() }
+        .sheet(isPresented: $showTOC) { tocSheet }
+        .sheet(isPresented: $showSearch) {
+            BookSearchView(chapters: epub?.chapters ?? []) { hit in
+                jump(to: hit.chapterIndex)
+                searchJump = SearchJump(query: hit.query, occurrence: hit.occurrence)
+            }
+        }
+        .task {
+            // 阅读计时：每分钟往当天记录里加 60 秒。视图消失时 task 自动取消，
+            // 所以退出阅读器就自动停表，不用手动清理
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled else { break }
+                ReadingLog.addMinute(context: context)
+            }
+        }
+        .task(id: autoScrolling) {
+            // 自动滚动的心跳。用 task 而不是 Timer：视图消失时自动取消，不用手动清理
+            guard autoScrolling else { return }
+            while !Task.isCancelled && autoScrolling {
+                try? await Task.sleep(for: .milliseconds(50))
+                autoScrollTick += 1
+            }
+        }
+        .sheet(isPresented: $showMarks) {
+            HighlightsView(bookID: book.bookID,
+                           chapterTitles: (epub?.chapters ?? []).map(\.title),
+                           isPDF: false) { mark in jump(to: mark) }
+        }
+        .confirmationDialog("Highlight",
+                            isPresented: Binding(get: { tappedMark != nil },
+                                                 set: { if !$0 { tappedMark = nil } }),
+                            titleVisibility: .visible) {
+            ForEach(HLColor.allCases) { color in
+                Button(color.label) {
+                    tappedMark?.colorRaw = color.rawValue
+                    try? context.save()
+                    tappedMark = nil
+                }
+            }
+            Button("Delete", role: .destructive) {
+                if let mark = tappedMark { context.delete(mark); try? context.save() }
+                tappedMark = nil
+            }
+        }
+    }
+
+    /// 选中文字后浮出来的划线按钮
+    private var highlightButton: some View {
+        Button {
+            commitSignal += 1
+        } label: {
+            Label("Highlight", systemImage: "highlighter")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 18)
+                .frame(height: 44)
+                .background(Color.accentColor, in: Capsule())
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        }
+        .padding(.bottom, 14)
+    }
+
+    // MARK: - 上下浮层
+
+    /// 顶栏只留「返回 + 章节名 + 目录 + 字号 + 更多」，其余动作收进「更多」菜单。
+    /// 原来 5 个图标平铺，书签/标记/目录三个图标长得像，章节名被挤成一小截
+    private var topBar: some View {
+        HStack(spacing: 0) {
+            Button { save(); dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .flipsForRightToLeftLayoutDirection(true)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Bookshelf"))
+
+            Text(epub?.chapters[safe: chapter]?.title ?? book.title)
+                .font(.footnote)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+
+            Button { showTOC = true } label: {
+                Image(systemName: "list.bullet")
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Contents"))
+
+            Button { showSettings = true } label: {
+                Image(systemName: "textformat.size")
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Reading Settings"))
+
+            Menu {
+                Button {
+                    toggleBookmark()
+                } label: {
+                    Label(currentBookmark == nil ? "Add Bookmark" : "Remove Bookmark",
+                          systemImage: currentBookmark == nil ? "bookmark" : "bookmark.slash")
+                }
+                Button { showMarks = true } label: {
+                    Label("My Marks", systemImage: "list.bullet.rectangle")
+                }
+                Button { showSearch = true } label: {
+                    Label("Search in Book", systemImage: "magnifyingglass")
+                }
+                Divider()
+                Button { toggleSpeech() } label: {
+                    Label(speech.state == .idle ? "Read Aloud" : "Stop",
+                          systemImage: speech.state == .idle ? "speaker.wave.2" : "speaker.slash")
+                }
+                Button { toggleAutoScroll() } label: {
+                    Label(autoScrolling ? "Stop Auto-Scroll" : "Auto-Scroll",
+                          systemImage: autoScrolling ? "pause.circle" : "arrow.down.circle")
+                }
+            } label: {
+                Image(systemName: currentBookmark == nil ? "ellipsis.circle" : "bookmark.fill")
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("More"))
+        }
+        .padding(.horizontal, 4)
+        .background(.bar)
+    }
+
+    /// 底栏一行滑块 + 一行文字（进度和剩余时长合成一句，原来分两行显得啰嗦）
+    private var bottomBar: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                Button { turn(-1) } label: {
+                    Image(systemName: "chevron.left.circle.fill")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(chapter == 0 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(chapter == 0)
+                .accessibilityLabel(Text("Previous Section"))
+                Slider(value: Binding(
+                    get: { Double(chapter) },
+                    set: { jump(to: Int($0.rounded())) }
+                ), in: 0...Double(max((epub?.chapters.count ?? 1) - 1, 1)), step: 1)
+                .tint(Color.accentColor)
+                .accessibilityLabel(Text("Contents"))
+                Button { turn(1) } label: {
+                    Image(systemName: "chevron.right.circle.fill")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(chapter >= (epub?.chapters.count ?? 1) - 1 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                        .font(.system(size: 22))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(chapter >= (epub?.chapters.count ?? 1) - 1)
+                .accessibilityLabel(Text("Next Section"))
+            }
+            Text(statusLine)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .background(.bar)
+    }
+
+    /// 「第 1/3 节 · 12% · 还剩 5 分钟」
+    private var statusLine: String {
+        var parts = [String(format: String(localized: "Section %d of %d · %d%%"),
+                            chapter + 1, epub?.chapters.count ?? 1, Int(progressNow * 100))]
+        if let t = timeLeftText { parts.append(t) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 朗读中才出现的控制条：暂停/继续、停止、语速；不跟 showChrome 挂钩，念着的时候一直在
+    private var speechBar: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 12) {
+                Button {
+                    if speech.state == .speaking { speech.pause() } else { speech.resume() }
+                } label: {
+                    Image(systemName: speech.state == .speaking ? "pause.fill" : "play.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 20))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text(speech.state == .speaking ? "Pause" : "Resume"))
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { speech.stop() }
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 20))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Stop"))
+
+                Spacer()
+
+                Button { adjustSpeechRate(-0.1) } label: {
+                    Image(systemName: "minus")
+                        .foregroundStyle(speechRateMultiplier <= 0.5 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(speechRateMultiplier <= 0.5)
+                .accessibilityLabel(Text("Decrease Speed"))
+
+                Text(String(format: String(localized: "%.1fx"), speechRateMultiplier))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 36)
+
+                Button { adjustSpeechRate(0.1) } label: {
+                    Image(systemName: "plus")
+                        .foregroundStyle(speechRateMultiplier >= 2.0 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(speechRateMultiplier >= 2.0)
+                .accessibilityLabel(Text("Increase Speed"))
+            }
+            if speech.state == .speaking {
+                Text("Speaking…")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private var tocSheet: some View {
+        NavigationStack {
+            List(Array((epub?.chapters ?? []).enumerated()), id: \.offset) { i, c in
+                Button {
+                    jump(to: i)
+                    showTOC = false
+                } label: {
+                    HStack {
+                        Text(c.title).lineLimit(2)
+                        Spacer()
+                        if i == chapter { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                }
+                .foregroundStyle(i == chapter ? Color.accentColor : Color.primary)
+            }
+            .navigationTitle("Contents")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var progressNow: Double {
+        let total = Double(max(epub?.chapters.count ?? 1, 1))
+        return min(1, (Double(chapter) + currentRatio) / total)
+    }
+
+    /// 本章 + 全书剩余阅读时长；字数还没统计完就是 nil，不显示（别让 0 或占位符闪一下）
+    private var timeLeftText: String? {
+        guard let chapterMinutes, chapterMinutes.indices.contains(chapter) else { return nil }
+        let sectionLeft = chapterMinutes[chapter] * (1 - currentRatio)
+        let bookLeft = sectionLeft + chapterMinutes[(chapter + 1)...].reduce(0, +)
+        return String(format: String(localized: "%@ left in section · %@ left in book"),
+                      durationText(sectionLeft), durationText(bookLeft))
+    }
+
+    private func durationText(_ minutes: Double) -> String {
+        if minutes < 1 { return String(localized: "Less than 1 min") }
+        let total = Int(minutes.rounded())
+        if total < 60 { return String(format: String(localized: "%d min"), total) }
+        return String(format: String(localized: "%d h %d min"), total / 60, total % 60)
+    }
+
+    // MARK: - 动作
+
+    private func load() async {
+        // 一章念完：还有下一章就接着翻页往下念，已经是最后一章就彻底停下
+        speech.onFinishChapter = {
+            if let epub, chapter < epub.chapters.count - 1 {
+                turn(1)
+            } else {
+                speech.stop()
+            }
+        }
+        let url = book.fileURL
+        let cache = book.cacheDir
+        let start = book.chapterIndex
+        let ratio = book.scrollRatio
+        let title = book.title
+        do {
+            let parsed = try await Task.detached(priority: .userInitiated) {
+                // 传书名进去：TXT 的缓存被系统清掉时要靠它重新生成章节标题
+                try Epub.open(fileURL: url, cacheDir: cache, title: title)
+            }.value
+            epub = parsed
+            book.totalUnits = parsed.chapters.count
+            chapter = min(max(start, 0), max(parsed.chapters.count - 1, 0))
+            restoreRatio = ratio
+            book.lastOpenedAt = Date()
+            countReadingTime(for: parsed.chapters)
+            // 三秒后自动收起浮层，别挡字
+            try? await Task.sleep(for: .seconds(2.5))
+            if showChrome { withAnimation { showChrome = false } }
+        } catch {
+            // 文件被用户从「文件」App 删掉是最常见的失败，系统给的报错里带一串 UUID 文件名，
+            // 用户看不懂，换成人话；其余错误（书损坏之类）保留原文，好定位问题
+            if !FileManager.default.fileExists(atPath: url.path) {
+                loadError = String(localized: "This book's file is missing. It may have been deleted outside the app. Delete it from your bookshelf and import it again.")
+            } else {
+                loadError = error.localizedDescription
+            }
+        }
+    }
+
+    /// 后台把每章字数换算成分钟，算完再更新界面；章节多也不会卡打开书的主线程
+    private func countReadingTime(for chapters: [Epub.Chapter]) {
+        Task.detached(priority: .utility) {
+            let minutes = Epub.readingMinutesPerChapter(chapters)
+            await MainActor.run { chapterMinutes = minutes }
+        }
+    }
+
+    private func turn(_ delta: Int) {
+        guard let epub else { return }
+        let next = chapter + delta
+        guard epub.chapters.indices.contains(next) else { return }
+        // 往前翻回到上一章末尾，往后翻从头开始
+        restoreRatio = delta < 0 ? 1 : 0
+        chapter = next
+        currentRatio = restoreRatio
+        chapterParagraphs = []   // 新章节段落还没到，别让朗读读到上一章的旧文本
+        save()
+    }
+
+    private func jump(to index: Int) {
+        guard let epub, epub.chapters.indices.contains(index), index != chapter else { return }
+        restoreRatio = 0
+        chapter = index
+        currentRatio = 0
+        chapterParagraphs = []
+        save()
+    }
+
+    private func save() {
+        book.chapterIndex = chapter
+        book.scrollRatio = currentRatio
+        book.lastOpenedAt = Date()
+    }
+
+    /// 顶部喇叭按钮：没在念就从当前读到的位置开始念，正在念/暂停中再点就整个停掉
+    private func toggleSpeech() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if speech.state == .idle {
+                let start = chapterParagraphs.isEmpty ? 0 : Int(currentRatio * Double(chapterParagraphs.count))
+                speech.speak(paragraphs: chapterParagraphs, startIndex: start, rateMultiplier: speechRateMultiplier)
+            } else {
+                speech.stop()
+            }
+        }
+    }
+
+    /// 自动滚动：靠一个 Timer 每 50ms 让 JS 往下挪一点点，比 CSS 动画好控制，
+    /// 用户随时手动滑动也不会打架（scrollTo 用相对位移）
+    private func toggleAutoScroll() {
+        autoScrolling.toggle()
+        if autoScrolling { speech.stop() }
+    }
+
+    private func adjustSpeechRate(_ delta: Double) {
+        speechRateMultiplier = min(2.0, max(0.5, speechRateMultiplier + delta))
+        speech.setRateMultiplier(speechRateMultiplier)
+    }
+
+    // MARK: - 书签 / 划线
+
+    /// 同一章位置差不到 2% 就当同一个书签，再点是取消，不会存出一堆挨着的重复记录
+    private var currentBookmark: Highlight? {
+        marks.first { $0.isBookmark && $0.chapterIndex == chapter && abs($0.scrollRatio - currentRatio) < 0.02 }
+    }
+
+    private func toggleBookmark() {
+        if let existing = currentBookmark {
+            context.delete(existing)
+        } else {
+            context.insert(Highlight(bookID: book.bookID, kind: "bookmark",
+                                     chapterIndex: chapter, scrollRatio: currentRatio,
+                                     text: bookmarkPreview()))
+        }
+        try? context.save()
+    }
+
+    /// ponytail: 书签预览文字直接从朗读那边已经取好的 chapterParagraphs 里按比例挑一段，
+    /// 不再让 JS 跑一趟取屏幕顶部文字；位置差个一两段无所谓，够认出来是哪儿就行
+    private func bookmarkPreview() -> String {
+        guard !chapterParagraphs.isEmpty else { return epub?.chapters[safe: chapter]?.title ?? "" }
+        let idx = min(Int(currentRatio * Double(chapterParagraphs.count)), chapterParagraphs.count - 1)
+        return String(chapterParagraphs[idx].prefix(120))
+    }
+
+    private func addHighlight(_ text: String, _ start: Int, _ length: Int) {
+        guard length > 0 else { return }
+        context.insert(Highlight(bookID: book.bookID, kind: "highlight",
+                                 chapterIndex: chapter, text: String(text.prefix(500)),
+                                 startOffset: start, length: length))
+        try? context.save()
+    }
+
+    /// 从标记列表跳过去：先切章（同章就不动），再让 WebView 滚到大概位置
+    private func jump(to mark: Highlight) {
+        if mark.chapterIndex != chapter, let epub, epub.chapters.indices.contains(mark.chapterIndex) {
+            restoreRatio = 0
+            chapter = mark.chapterIndex
+            chapterParagraphs = []
+        }
+        pendingScroll = mark.isBookmark ? .ratio(mark.scrollRatio) : .offset(mark.startOffset)
+    }
+
+    /// 传给页面的划线清单；颜色带上当前明暗，换主题会自动重新套一遍
+    private var highlightsJSON: String {
+        let dark = theme.isDark
+        let items = marks
+            .filter { !$0.isBookmark && $0.chapterIndex == chapter }
+            .map { ["id": $0.domID, "start": $0.startOffset,
+                    "length": $0.length, "color": $0.color.css(dark: dark)] as [String: Any] }
+        guard let data = try? JSONSerialization.data(withJSONObject: items),
+              let text = String(data: data, encoding: .utf8) else { return "[]" }
+        return text
+    }
+
+    private var css: String {
+        let rule = theme.isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.1)"
+        return """
+        html, body {
+          background: \(theme.background) !important;
+          color: \(theme.foreground) !important;
+          font-family: \(font.css) !important;
+          font-size: \(Int(fontScale * 100))% !important;
+          line-height: \(lineHeight) !important;
+          -webkit-text-size-adjust: none;
+        }
+        body {
+          margin: 0 !important;
+          max-width: 680px !important;
+          margin-left: auto !important;
+          margin-right: auto !important;
+          padding: max(52px, calc(env(safe-area-inset-top) + 28px)) \(Int(margin))px max(48px, calc(env(safe-area-inset-bottom) + 28px)) \(Int(margin))px !important;
+          text-align: justify;
+          word-wrap: break-word;
+          -webkit-hyphens: auto;
+        }
+        p, div, span, li { color: \(theme.foreground) !important; line-height: \(lineHeight) !important; }
+        p { margin: 0 0 1.15em 0 !important; }
+        h1, h2, h3, h4, h5 {
+          color: \(theme.foreground) !important;
+          text-align: center;
+          font-weight: 600 !important;
+          line-height: 1.4 !important;
+        }
+        h1 {
+          font-size: 1.3em !important;
+          margin: 4px 0 8px 0 !important;
+        }
+        h1::after {
+          content: "";
+          display: block;
+          width: 40px;
+          height: 3px;
+          margin: 18px auto 0 auto;
+          background: \(rule);
+          border-radius: 2px;
+        }
+        h2, h3, h4, h5 { margin: 1.6em 0 1em 0 !important; }
+        a { color: \(theme.isDark ? "#6FA8DC" : "#2F6FB5") !important; }
+        img, svg, image { max-width: 100% !important; height: auto !important; display: block; margin: 1.2em auto !important; }
+        table { max-width: 100% !important; }
+        """
+    }
+}
+
+// MARK: - WKWebView 包装
+
+private struct ChapterWebView: UIViewRepresentable {
+    let fileURL: URL
+    let readAccess: URL
+    let css: String
+    @Binding var restoreRatio: Double
+    @Binding var currentRatio: Double
+    let speakParagraph: Int?
+    let highlightsJSON: String
+    @Binding var pendingScroll: ScrollTarget?
+    let commitSignal: Int
+    let autoScrollTick: Int
+    let autoScrollStep: Double
+    let searchJump: SearchJump?
+    let onSelectionChanged: (Bool) -> Void
+    let onSelection: (String, Int, Int) -> Void
+    let onTapHighlight: (String) -> Void
+    let onTap: () -> Void
+    let onEdge: (Bool) -> Void
+    let onParagraphs: ([String]) -> Void
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.suppressesIncrementalRendering = false
+        config.userContentController.addUserScript(
+            WKUserScript(source: highlightUserScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // 隔一层弱引用：userContentController 会强引用 handler，直接给 Coordinator 就锁死不释放了
+        config.userContentController.add(WeakMessageHandler(context.coordinator), name: "reader")
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
+        web.scrollView.delegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+
+        let tap = UITapGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.handleTap(_:)))
+        tap.delegate = context.coordinator
+        web.addGestureRecognizer(tap)
+
+        context.coordinator.web = web
+        web.loadFileURL(fileURL, allowingReadAccessTo: readAccess)
+        context.coordinator.loadedURL = fileURL
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.loadedURL != fileURL {
+            context.coordinator.loadedURL = fileURL
+            context.coordinator.didRestore = false
+            context.coordinator.pageReady = false
+            context.coordinator.lastSpokenParagraph = nil
+            web.loadFileURL(fileURL, allowingReadAccessTo: readAccess)
+        } else if context.coordinator.appliedCSS != css {
+            context.coordinator.applyCSS()
+        }
+        if let speakParagraph, context.coordinator.lastSpokenParagraph != speakParagraph {
+            context.coordinator.lastSpokenParagraph = speakParagraph
+            context.coordinator.scrollToParagraph(speakParagraph)
+        }
+        if context.coordinator.appliedHighlights != highlightsJSON {
+            context.coordinator.syncHighlights()
+        }
+        // 浮动「划线」按钮点一下，commitSignal 就 +1，靠它把动作传到 JS
+        if context.coordinator.lastCommitSignal != commitSignal {
+            context.coordinator.lastCommitSignal = commitSignal
+            if commitSignal > 0 { context.coordinator.commitHighlight() }
+        }
+        if context.coordinator.lastAutoScrollTick != autoScrollTick {
+            context.coordinator.lastAutoScrollTick = autoScrollTick
+            if autoScrollTick > 0 { context.coordinator.autoScrollStep(autoScrollStep) }
+        }
+        if let searchJump, context.coordinator.lastSearchJump != searchJump {
+            context.coordinator.lastSearchJump = searchJump
+            context.coordinator.findAndFlash(searchJump)
+        }
+        context.coordinator.applyPendingScroll()
+    }
+
+    /// message handler 挂在 config 上，webview 拆了要跟着摘掉
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "reader")
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler,
+                             UIScrollViewDelegate, UIGestureRecognizerDelegate {
+        var parent: ChapterWebView
+        weak var web: WKWebView?
+        var loadedURL: URL?
+        var appliedCSS: String?
+        var appliedHighlights: String?
+        var didRestore = false
+        var pageReady = false
+        var lastSpokenParagraph: Int?
+        var lastCommitSignal = 0
+        var lastAutoScrollTick = 0
+        var lastSearchJump: SearchJump?
+
+        init(_ parent: ChapterWebView) { self.parent = parent }
+
+        // MARK: 划线
+
+        /// JS 那边选区一变就报过来。
+        /// ponytail: 不往系统长按菜单里塞「划线」项——iOS 16 起 WKWebView 的编辑菜单没有公开
+        /// 的加项口子（UIMenuController 已废弃，animator 只能加动画），所以改成选中文字后
+        /// 屏幕上浮出一个「划线」按钮，选区由 JS 记着，点按钮不受清选区影响
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any] else { return }
+            switch body["kind"] as? String {
+            case "sel":
+                parent.onSelectionChanged(body["has"] as? Bool ?? false)
+            case "add":
+                guard let text = body["text"] as? String,
+                      let start = body["start"] as? Int,
+                      let length = body["length"] as? Int else { return }
+                parent.onSelection(text, start, length)
+            default:
+                break
+            }
+        }
+
+        func commitHighlight() {
+            web?.evaluateJavaScript("window.__hl && __hl.commit();")
+        }
+
+        /// 自动滚动一小步。1.0 倍 ≈ 每 50ms 挪 1.2pt，差不多是舒服的默读速度
+        func autoScrollStep(_ multiplier: Double) {
+            guard let web, pageReady else { return }
+            let step = 1.2 * multiplier
+            web.evaluateJavaScript("window.scrollBy(0, \(step));")
+        }
+
+        /// 跳到本章第 n 次出现该关键词的位置，并黄色闪一下让人看见命中在哪
+        func findAndFlash(_ jump: SearchJump) {
+            guard let web else { return }
+            let q = jump.query.replacingOccurrences(of: "\\", with: "\\\\")
+                              .replacingOccurrences(of: "'", with: "\\'")
+            let js = "window.__hl && __hl.findNth('\(q)', \(jump.occurrence));"
+            web.evaluateJavaScript(js)
+            // 页面刚换章时排版没稳，隔一会儿再补一次
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                self?.web?.evaluateJavaScript(js)
+            }
+        }
+
+        /// 页面上的 mark 一次对齐到数据库：新增、改色、删除都走这里，
+        /// 所以删了记录页面上也不会留残标签
+        func syncHighlights() {
+            guard let web, pageReady else { return }
+            appliedHighlights = parent.highlightsJSON
+            web.evaluateJavaScript("window.__hl && __hl.sync(\(parent.highlightsJSON));")
+        }
+
+        /// 从标记列表跳过来的定位。跟恢复进度一个道理：排版要几帧才稳，隔一会儿再补一次
+        func applyPendingScroll() {
+            guard let web, pageReady, let target = parent.pendingScroll else { return }
+            let js: String
+            switch target {
+            case .ratio(let r):
+                js = "window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * \(r));"
+            case .offset(let off):
+                js = "window.__hl && __hl.scrollToOffset(\(off));"
+            }
+            DispatchQueue.main.async { self.parent.pendingScroll = nil }
+            web.evaluateJavaScript(js)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.web?.evaluateJavaScript(js)
+            }
+        }
+
+        func applyCSS() {
+            guard let web else { return }
+            appliedCSS = parent.css
+            let js = """
+            (function(){
+              var s = document.getElementById('__reader_css');
+              if (!s) { s = document.createElement('style'); s.id = '__reader_css';
+                        (document.head || document.documentElement).appendChild(s); }
+              s.textContent = `\(parent.css)`;
+            })();
+            """
+            web.evaluateJavaScript(js)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            pageReady = true
+            applyCSS()
+            restoreScroll(attempt: 0)
+            extractParagraphs()
+            appliedHighlights = nil     // 新页面上一个 mark 都没有，整套重新套
+            syncHighlights()
+            applyPendingScroll()
+        }
+
+        /// 给"叶子"块级元素（p/div/h1-6/li/blockquote 里不再嵌套同类标签的那些）按文档顺序编好号、
+        /// 取纯文本，供朗读用；编号顺便写进 DOM 的 data-sp-idx，滚动跟随靠它定位。
+        /// 用 WKWebView 自己的 DOM 取文本而不是在 Swift 里正则解析，两个好处：
+        /// 一是浏览器自动处理了 HTML 实体（&amp; 之类），二是取出来的段落序号天然跟这里打的
+        /// data-sp-idx 对得上，不用另外维护一份对应关系
+        // ponytail: 表格、嵌套列表（li 里还有 ul/li）不在选取范围内，直接跳过不朗读；
+        // 真遇到有声书排版这么复杂的 EPUB 再来扩 selector
+        private func extractParagraphs() {
+            guard let web else { return }
+            let js = """
+            (function(){
+              var sel = 'p,div,h1,h2,h3,h4,h5,h6,li,blockquote';
+              var all = document.querySelectorAll(sel);
+              var out = [];
+              for (var i = 0; i < all.length; i++) {
+                var el = all[i];
+                if (el.querySelector(sel)) continue;
+                var t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+                if (!t) continue;
+                el.setAttribute('data-sp-idx', out.length);
+                out.push(t);
+              }
+              return out;
+            })();
+            """
+            web.evaluateJavaScript(js) { [weak self] result, _ in
+                self?.parent.onParagraphs(result as? [String] ?? [])
+            }
+        }
+
+        /// 朗读滚动跟随：找不到对应编号的元素就算了，不是致命错误，直接跳过
+        func scrollToParagraph(_ index: Int) {
+            guard let web else { return }
+            let js = "var e=document.querySelector('[data-sp-idx=\"\(index)\"]');if(e){e.scrollIntoView({block:'center',behavior:'smooth'});}"
+            web.evaluateJavaScript(js)
+        }
+
+        /// WebView 排版要好几帧才稳，滚一次会被重排冲掉，所以隔一会儿再滚一次
+        private func restoreScroll(attempt: Int) {
+            let ratio = parent.restoreRatio
+            guard ratio > 0.001 else { didRestore = true; return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.15 : 0.35)) { [weak self] in
+                guard let self, let web = self.web else { return }
+                web.evaluateJavaScript(
+                    "window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * \(ratio));"
+                )
+                if attempt < 2 {
+                    self.restoreScroll(attempt: attempt + 1)
+                } else {
+                    self.didRestore = true
+                }
+            }
+        }
+
+        /// 章节内部链接就在本 WebView 打开，外链丢给系统浏览器
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url else { return decisionHandler(.allow) }
+            if url.isFileURL || action.navigationType == .other {
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+                UIApplication.shared.open(url)
+            }
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            guard didRestore else { return }
+            let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 1)
+            parent.currentRatio = min(max(scrollView.contentOffset.y / maxY, 0), 1)
+        }
+
+        /// 先问一句点没点在高亮上：点高亮是弹菜单，不能顺手把章给翻了
+        @objc func handleTap(_ g: UITapGestureRecognizer) {
+            guard let web else { return }
+            let point = g.location(in: web)
+            let w = web.bounds.width
+            web.evaluateJavaScript("window.__hl ? __hl.hitTest(\(Int(point.x)), \(Int(point.y))) : ''") { [weak self] result, _ in
+                guard let self else { return }
+                if let id = result as? String, !id.isEmpty {
+                    self.parent.onTapHighlight(id)
+                    return
+                }
+                if point.x < w * 0.25 {
+                    self.parent.onEdge(false)
+                } else if point.x > w * 0.75 {
+                    self.parent.onEdge(true)
+                } else {
+                    self.parent.onTap()
+                }
+            }
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}

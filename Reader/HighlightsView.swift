@@ -1,0 +1,99 @@
+import SwiftUI
+import SwiftData
+
+struct HighlightsView: View {
+    let chapterTitles: [String]
+    let isPDF: Bool
+    let onJump: (Highlight) -> Void
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var marks: [Highlight]
+
+    init(bookID: String, chapterTitles: [String], isPDF: Bool, onJump: @escaping (Highlight) -> Void) {
+        self.chapterTitles = chapterTitles
+        self.isPDF = isPDF
+        self.onJump = onJump
+        _marks = Query(filter: #Predicate<Highlight> { $0.bookID == bookID },
+                       sort: \.createdAt, order: .reverse)
+    }
+
+    private var bookmarks: [Highlight] { marks.filter { $0.isBookmark } }
+    private var highlights: [Highlight] { isPDF ? [] : marks.filter { !$0.isBookmark } }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if bookmarks.isEmpty && highlights.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Marks Yet", systemImage: "bookmark")
+                    } description: {
+                        Text("Select text to highlight it, or tap the bookmark icon to save your spot.")
+                    }
+                } else {
+                    List {
+                        if !bookmarks.isEmpty {
+                            Section("Bookmarks") { ForEach(bookmarks) { row($0) } }
+                        }
+                        if !highlights.isEmpty {
+                            Section("Highlights") { ForEach(highlights) { row($0) } }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("My Marks")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .tint(Color.accentColor)
+    }
+
+    private func row(_ mark: Highlight) -> some View {
+        Button {
+            onJump(mark)
+            dismiss()
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                if mark.isBookmark {
+                    Image(systemName: "bookmark.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.top, 2)
+                } else {
+                    Circle()
+                        .fill(mark.color.tint)
+                        .frame(width: 10, height: 10)
+                        .padding(.top, 5)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(mark.text.isEmpty ? place(mark) : mark.text)
+                        .font(.subheadline)
+                        .lineLimit(3)
+                        .foregroundStyle(.primary)
+                    Text("\(place(mark)) · \(mark.createdAt.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                context.delete(mark)
+                try? context.save()
+            }
+        }
+    }
+
+    /// 位置说明：PDF 给页码，EPUB 给章节名
+    private func place(_ mark: Highlight) -> String {
+        if isPDF { return String(format: String(localized: "Page %d"), mark.pageIndex + 1) }
+        if let title = chapterTitles[safe: mark.chapterIndex], !title.isEmpty { return title }
+        return String(format: String(localized: "Section %lld"), mark.chapterIndex + 1)
+    }
+}

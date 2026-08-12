@@ -1,0 +1,60 @@
+name: Reader
+options:
+  bundleIdPrefix: com.yunxin
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: GQ88TJ8DVY
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  Reader:
+    type: application
+    platform: iOS
+    sources:
+      - Reader
+    info:
+      path: Reader/Info.plist
+      properties:
+        CFBundleDisplayName: StillRead
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        # 不含自研加密（只用系统 HTTPS 也算豁免），声明一次省得每次上传都答出口合规问卷
+        ITSAppUsesNonExemptEncryption: false
+        # 电脑用「访达 - 文件共享」能直接把书拖进来
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # 邮件、浏览器和其他 App 的「打开方式」里能选 StillRead
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: EPUB 电子书
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+          - CFBundleTypeName: PDF 文档
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: 纯文本
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.plain-text]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yunxin.stillread
+        PRODUCT_NAME: Reader
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "2"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        DEVELOPMENT_LANGUAGE: en

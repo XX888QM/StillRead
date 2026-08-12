@@ -1,0 +1,479 @@
+import Foundation
+
+/// 解开的 EPUB：章节按 spine 顺序，目录来自 nav.xhtml 或 toc.ncx
+struct Epub {
+    struct Chapter {
+        let title: String
+        let url: URL
+    }
+
+    let root: URL          // 解包目录
+    let title: String
+    let author: String
+    let coverURL: URL?
+    let chapters: [Chapter]
+
+    enum EpubError: Error, LocalizedError {
+        case noContainer
+        case noSpine
+
+        var errorDescription: String? {
+            switch self {
+            case .noContainer:
+                return NSLocalizedString("This book is missing its EPUB index (container.xml).", comment: "")
+            case .noSpine:
+                return NSLocalizedString("This book has no readable chapters.", comment: "")
+            }
+        }
+    }
+
+    /// 打开一本书。cacheDir 里已经解过就直接用；缓存被系统清掉了就按格式重新生成。
+    /// TXT 一定要走 TextBook 重转，拿 zip 解码器去解纯文本只会报"文件无效"，书就打不开了
+    static func open(fileURL: URL, cacheDir: URL, title: String = "") throws -> Epub {
+        let fm = FileManager.default
+        let marker = cacheDir.appendingPathComponent(".ok")
+        if !fm.fileExists(atPath: marker.path) {
+            try? fm.removeItem(at: cacheDir)
+            if fileURL.pathExtension.lowercased() == "txt" {
+                let name = title.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : title
+                try TextBook.build(from: fileURL, into: cacheDir, title: name)
+            } else {
+                try Zip.extract(fileURL, to: cacheDir)
+                fm.createFile(atPath: marker.path, contents: nil)
+            }
+        }
+        return try parse(root: cacheDir)
+    }
+
+    static func parse(root: URL) throws -> Epub {
+        let container = root.appendingPathComponent("META-INF/container.xml")
+        guard let containerData = try? Data(contentsOf: container),
+              let opfPath = XML.attribute(in: containerData, element: "rootfile", attr: "full-path")
+        else { throw EpubError.noContainer }
+
+        let opfURL = root.appendingPathComponent(decodePath(opfPath))
+        let opfDir = opfURL.deletingLastPathComponent()
+        guard let opfData = try? Data(contentsOf: opfURL) else { throw EpubError.noContainer }
+
+        let opf = OPF.parse(opfData)
+        guard !opf.spine.isEmpty else { throw EpubError.noSpine }
+
+        // spine -> 文件
+        var files: [(id: String, href: String, url: URL)] = []
+        for id in opf.spine {
+            guard let item = opf.manifest[id] else { continue }
+            let url = opfDir.appendingPathComponent(decodePath(item.href))
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            files.append((id, item.href, url))
+        }
+        guard !files.isEmpty else { throw EpubError.noSpine }
+
+        // 目录：先 nav.xhtml（EPUB3），没有再找 toc.ncx（EPUB2）
+        var titles: [String: String] = [:]   // href(归一化) -> 标题
+        if let navID = opf.navID, let nav = opf.manifest[navID] {
+            let navURL = opfDir.appendingPathComponent(decodePath(nav.href))
+            if let d = try? Data(contentsOf: navURL) {
+                merge(NavParser.parse(d), into: &titles, relativeTo: nav.href)
+            }
+        }
+        if titles.isEmpty {
+            let ncxItem = opf.ncxID.flatMap { opf.manifest[$0] }
+                ?? opf.manifest.values.first { $0.href.lowercased().hasSuffix(".ncx") }
+            if let ncx = ncxItem,
+               let d = try? Data(contentsOf: opfDir.appendingPathComponent(decodePath(ncx.href))) {
+                merge(NCXParser.parse(d), into: &titles, relativeTo: ncx.href)
+            }
+        }
+
+        let sectionFormat = NSLocalizedString("Section %lld", comment: "fallback chapter name")
+        let chapters = files.enumerated().map { i, f in
+            Chapter(title: titles[normalize(f.href)] ?? String(format: sectionFormat, i + 1),
+                    url: f.url)
+        }
+
+        // 封面
+        var cover: URL?
+        if let id = opf.coverID, let item = opf.manifest[id] {
+            cover = opfDir.appendingPathComponent(decodePath(item.href))
+        }
+        if cover == nil {
+            cover = opf.manifest.values
+                .first { $0.properties.contains("cover-image") }
+                .map { opfDir.appendingPathComponent(decodePath($0.href)) }
+        }
+        if let c = cover, !FileManager.default.fileExists(atPath: c.path) { cover = nil }
+
+        return Epub(root: root,
+                    title: opf.title.isEmpty ? NSLocalizedString("Untitled", comment: "") : opf.title,
+                    author: opf.author,
+                    coverURL: cover,
+                    chapters: chapters)
+    }
+
+    // MARK: - 路径归一化
+
+    static func decodePath(_ s: String) -> String {
+        let noFragment = s.split(separator: "#", maxSplits: 1).first.map(String.init) ?? s
+        return noFragment.removingPercentEncoding ?? noFragment
+    }
+
+    /// 目录里的 href 和 manifest 里的 href 可能带不同前缀，统一成文件名比对
+    private static func normalize(_ href: String) -> String {
+        decodePath(href).split(separator: "/").last.map(String.init)?.lowercased() ?? href.lowercased()
+    }
+
+    private static func merge(_ toc: [(href: String, title: String)],
+                             into dict: inout [String: String],
+                             relativeTo tocHref: String) {
+        for entry in toc {
+            let key = normalize(entry.href)
+            let t = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty, dict[key] == nil else { continue }
+            dict[key] = t
+        }
+    }
+}
+
+// MARK: - 剩余阅读时长
+
+extension Epub {
+    /// 每章估算阅读分钟数，下标与 chapters 对应。读章节文件 + 数字符，调用方要放后台线程，别在主线程跑。
+    static func readingMinutesPerChapter(_ chapters: [Chapter]) -> [Double] {
+        chapters.map { readingMinutes(of: $0) }
+    }
+
+    private static func readingMinutes(of chapter: Chapter) -> Double {
+        guard let data = try? Data(contentsOf: chapter.url),
+              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+        else { return 0 }
+
+        let text = plainText(from: html)
+        var total = 0, cjk = 0
+        for scalar in text.unicodeScalars where !CharacterSet.whitespacesAndNewlines.contains(scalar) {
+            total += 1
+            if isCJK(scalar) { cjk += 1 }
+        }
+        guard total > 0 else { return 0 }
+        // CJK 每分钟约 400 字；拉丁语系每分钟约 250 词，约合 1250 字符
+        let charsPerMinute = Double(cjk) / Double(total) > 0.3 ? 400.0 : 1250.0
+        return Double(total) / charsPerMinute
+    }
+
+    /// 去标签 + 解码常见实体 + 折叠连续空白。
+    /// 口径必须跟浏览器 DOM 里的 textContent 一致：搜索是靠「关键词在本章第几次出现」
+    /// 定位的，Swift 这边数一套、页面里数另一套，就会跳错地方
+    /// ponytail: 只解码最常见的几个实体，不上完整实体表；真遇到冷门实体最多影响一次定位，不会崩
+    static func plainText(from html: String) -> String {
+        var text = html
+        for tag in ["script", "style"] {
+            text = text.replacingOccurrences(of: "<\(tag)[^>]*>[\\s\\S]*?</\(tag)>",
+                                             with: " ", options: [.regularExpression, .caseInsensitive])
+        }
+        text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        // &amp; 放最后，否则 "&amp;lt;" 会被连着解两次
+        for (entity, char) in [("&nbsp;", " "), ("&#160;", " "), ("&lt;", "<"), ("&gt;", ">"),
+                               ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")] {
+            text = text.replacingOccurrences(of: entity, with: char, options: .caseInsensitive)
+        }
+        return collapseWhitespace(text)
+    }
+
+    /// 连续空白（含换行、全角空格）压成一个普通空格
+    static func collapseWhitespace(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
+    private static func isCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3040...0x30FF,   // 平假名 / 片假名
+             0x3400...0x4DBF,   // CJK 扩展 A
+             0x4E00...0x9FFF,   // CJK 统一表意文字
+             0xAC00...0xD7A3,   // 韩文音节
+             0xF900...0xFAFF:   // CJK 兼容表意文字
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+// MARK: - 书内搜索
+
+/// 一条搜索命中。occurrence = 这个词在该章里第几次出现（从 0 起），
+/// 页面里定位就靠它——不用字符偏移，因为去标签时插的空格会让偏移对不齐，
+/// 但"第几次出现"两边是一致的
+struct SearchHit: Identifiable, Equatable {
+    let id = UUID()
+    let query: String
+    let chapterIndex: Int
+    let chapterTitle: String
+    let occurrence: Int
+    let snippet: String
+}
+
+/// 搜索结果跳转用：跳到哪一章的第几次出现
+struct SearchJump: Equatable {
+    let query: String
+    let occurrence: Int
+}
+
+extension Epub {
+    /// 全书搜索。调用方要放后台线程跑，别在主线程搜。
+    /// ponytail: 每次搜都重读一遍章节文件，不建索引。个人书库这点量（几百 KB 文本）
+    /// 搜下来是毫秒级；真要搜几百兆的书再上索引
+    static func search(_ query: String, in chapters: [Chapter], limit: Int = 300) -> [SearchHit] {
+        // 查询串也要按同一口径折叠空白，不然「a  b」在正文里永远搜不到
+        let q = collapseWhitespace(query).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 1 else { return [] }
+        var hits: [SearchHit] = []
+
+        for (index, chapter) in chapters.enumerated() {
+            guard let data = try? Data(contentsOf: chapter.url),
+                  let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            else { continue }
+            let text = plainText(from: html)
+            var searchRange = text.startIndex..<text.endIndex
+            var occurrence = 0
+            while let found = text.range(of: q, options: .caseInsensitive, range: searchRange) {
+                hits.append(SearchHit(query: q,
+                                      chapterIndex: index,
+                                      chapterTitle: chapter.title,
+                                      occurrence: occurrence,
+                                      snippet: snippet(text, around: found)))
+                occurrence += 1
+                searchRange = found.upperBound..<text.endIndex
+                if hits.count >= limit { return hits }
+            }
+        }
+        return hits
+    }
+
+    /// 命中前后各留 40 个字符当上下文
+    private static func snippet(_ text: String, around range: Range<String.Index>) -> String {
+        let pad = 40
+        let start = text.index(range.lowerBound, offsetBy: -pad, limitedBy: text.startIndex) ?? text.startIndex
+        let end = text.index(range.upperBound, offsetBy: pad, limitedBy: text.endIndex) ?? text.endIndex
+        var s = String(text[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if start != text.startIndex { s = "…" + s }
+        if end != text.endIndex { s += "…" }
+        return s
+    }
+}
+
+// MARK: - OPF
+
+struct OPF {
+    struct Item { let href: String; let mediaType: String; let properties: String }
+
+    var title = ""
+    var author = ""
+    var manifest: [String: Item] = [:]
+    var spine: [String] = []
+    var coverID: String?
+    var navID: String?
+    var ncxID: String?
+
+    static func parse(_ data: Data) -> OPF {
+        let p = XMLParser(data: data)
+        let d = OPFDelegate()
+        p.shouldProcessNamespaces = false
+        p.delegate = d
+        p.parse()
+        var opf = d.result
+        // <meta name="cover" content="cover-id">
+        if opf.coverID == nil { opf.coverID = d.metaCoverID }
+        return opf
+    }
+}
+
+private final class OPFDelegate: NSObject, XMLParserDelegate {
+    var result = OPF()
+    var metaCoverID: String?
+    private var text = ""
+    private var current = ""
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attr: [String: String]) {
+        let tag = name.localName
+        current = tag
+        text = ""
+        switch tag {
+        case "item":
+            guard let id = attr["id"], let href = attr["href"] else { break }
+            let props = attr["properties"] ?? ""
+            result.manifest[id] = OPF.Item(href: href,
+                                           mediaType: attr["media-type"] ?? "",
+                                           properties: props)
+            if props.contains("nav") { result.navID = id }
+            if (attr["media-type"] ?? "").contains("dtbncx") { result.ncxID = id }
+        case "itemref":
+            if let idref = attr["idref"] { result.spine.append(idref) }
+        case "spine":
+            if let toc = attr["toc"] { result.ncxID = toc }
+        case "meta":
+            if attr["name"]?.lowercased() == "cover" { metaCoverID = attr["content"] }
+        default:
+            break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?) {
+        let tag = name.localName
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tag == "title", result.title.isEmpty { result.title = value }
+        if tag == "creator", result.author.isEmpty { result.author = value }
+        text = ""
+        _ = current
+    }
+}
+
+// MARK: - EPUB3 nav.xhtml
+
+enum NavParser {
+    static func parse(_ data: Data) -> [(href: String, title: String)] {
+        let p = XMLParser(data: data)
+        let d = NavDelegate()
+        p.shouldProcessNamespaces = false
+        p.delegate = d
+        p.parse()
+        return d.entries
+    }
+}
+
+private final class NavDelegate: NSObject, XMLParserDelegate {
+    var entries: [(href: String, title: String)] = []
+    private var inTOC = false
+    private var navDepth = 0
+    private var pendingHref: String?
+    private var text = ""
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attr: [String: String]) {
+        switch name.localName {
+        case "nav":
+            navDepth += 1
+            let type = attr["epub:type"] ?? attr["type"] ?? ""
+            inTOC = type.contains("toc") || type.isEmpty
+        case "a":
+            if inTOC, let href = attr["href"] { pendingHref = href; text = "" }
+        default:
+            break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if pendingHref != nil { text += string }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?) {
+        switch name.localName {
+        case "a":
+            if let href = pendingHref {
+                entries.append((href, text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            pendingHref = nil
+            text = ""
+        case "nav":
+            navDepth -= 1
+            if navDepth <= 0 { inTOC = false }
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - EPUB2 toc.ncx
+
+enum NCXParser {
+    static func parse(_ data: Data) -> [(href: String, title: String)] {
+        let p = XMLParser(data: data)
+        let d = NCXDelegate()
+        p.shouldProcessNamespaces = false
+        p.delegate = d
+        p.parse()
+        return d.entries
+    }
+}
+
+private final class NCXDelegate: NSObject, XMLParserDelegate {
+    var entries: [(href: String, title: String)] = []
+    private var inLabel = false
+    private var label = ""
+    private var href: String?
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes attr: [String: String]) {
+        switch name.localName {
+        case "navPoint":
+            label = ""; href = nil
+        case "text":
+            inLabel = true; label = ""
+        case "content":
+            href = attr["src"]
+        default:
+            break
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if inLabel { label += string }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?) {
+        switch name.localName {
+        case "text":
+            inLabel = false
+        case "navPoint":
+            if let h = href {
+                entries.append((h, label.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            href = nil; label = ""
+        default:
+            break
+        }
+    }
+}
+
+// MARK: - 小工具
+
+enum XML {
+    /// 找第一个 <element attr="..."> 的属性值
+    static func attribute(in data: Data, element: String, attr: String) -> String? {
+        let p = XMLParser(data: data)
+        let d = AttrDelegate(element: element, attr: attr)
+        p.shouldProcessNamespaces = false
+        p.delegate = d
+        p.parse()
+        return d.value
+    }
+}
+
+private final class AttrDelegate: NSObject, XMLParserDelegate {
+    let element: String
+    let attr: String
+    var value: String?
+
+    init(element: String, attr: String) {
+        self.element = element
+        self.attr = attr
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName qName: String?, attributes dict: [String: String]) {
+        guard value == nil, name.localName == element else { return }
+        value = dict[attr]
+    }
+}
+
+extension String {
+    /// 去掉命名空间前缀：opf:item -> item
+    var localName: String {
+        guard let i = lastIndex(of: ":") else { return self }
+        return String(self[index(after: i)...])
+    }
+}
