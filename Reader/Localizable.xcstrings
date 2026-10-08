@@ -1,6 +1,107 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    ".%@ isn't supported yet — only EPUB, PDF, and TXT for now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصيغة ‎.%@‎ غير مدعومة — يمكن قراءة EPUB وPDF وTXT حاليًا"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Format .%@ wird nicht unterstützt – verfügbar sind EPUB, PDF und TXT"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El formato .%@ no es compatible; se admiten EPUB, PDF y TXT"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le format .%@ n'est pas pris en charge — utilisez EPUB, PDF ou TXT"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".%@ फ़ॉर्मेट सपोर्ट नहीं है — EPUB, PDF या TXT चुनें"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Format .%@ tidak didukung — pilih EPUB, PDF, atau TXT"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il formato .%@ non è supportato: scegli EPUB, PDF o TXT"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「.%@」形式には対応していません。EPUB、PDF、TXTを選択してください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".%@ 형식은 지원하지 않아요. EPUB, PDF 또는 TXT를 선택하세요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O formato .%@ não é compatível — escolha EPUB, PDF ou TXT"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Формат .%@ не поддерживается — выберите EPUB, PDF или TXT"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ไม่รองรับไฟล์ .%@ — โปรดเลือก EPUB, PDF หรือ TXT"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".%@ biçimi desteklenmiyor — EPUB, PDF veya TXT seçin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không hỗ trợ định dạng .%@ — hãy chọn EPUB, PDF hoặc TXT"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持 .%@ 格式，请选择 EPUB、PDF 或 TXT"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".%@ 格式不受支援，請選擇 EPUB、PDF 或 TXT"
+          }
+        }
+      }
+    },
     "%.1fx" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -202,6 +303,9 @@
           }
         }
       }
+    },
+    "%@" : {
+
     },
     "%@ left in section · %@ left in book" : {
       "extractionState" : "manual",
@@ -936,107 +1040,6 @@
         }
       }
     },
-    "%d%% read" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تمت قراءة %d%%"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d %% gelesen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% leído"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d %% lu"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% पढ़ा"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% terbaca"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% letto"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "既読 %d%%"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% 읽음"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%d%% lido"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Прочитано %d%%"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "อ่านแล้ว %d%%"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%%%d okundu"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đã đọc %d%%"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已读 %d%%"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已讀 %d%%"
-          }
-        }
-      }
-    },
     "%d-day streak" : {
       "comment" : "连续阅读天数",
       "extractionState" : "manual",
@@ -1253,103 +1256,103 @@
         }
       }
     },
-    ".%@ isn't supported yet — only EPUB, PDF, and TXT for now." : {
+    "%d%% read" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الصيغة ‎.%@‎ غير مدعومة — يمكن قراءة EPUB وPDF وTXT حاليًا"
+            "value" : "تمت قراءة %d%%"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das Format .%@ wird nicht unterstützt – verfügbar sind EPUB, PDF und TXT"
+            "value" : "%d %% gelesen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El formato .%@ no es compatible; se admiten EPUB, PDF y TXT"
+            "value" : "%d%% leído"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le format .%@ n'est pas pris en charge — utilisez EPUB, PDF ou TXT"
+            "value" : "%d %% lu"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ".%@ फ़ॉर्मेट सपोर्ट नहीं है — EPUB, PDF या TXT चुनें"
+            "value" : "%d%% पढ़ा"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Format .%@ tidak didukung — pilih EPUB, PDF, atau TXT"
+            "value" : "%d%% terbaca"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il formato .%@ non è supportato: scegli EPUB, PDF o TXT"
+            "value" : "%d%% letto"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「.%@」形式には対応していません。EPUB、PDF、TXTを選択してください"
+            "value" : "既読 %d%%"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ".%@ 형식은 지원하지 않아요. EPUB, PDF 또는 TXT를 선택하세요"
+            "value" : "%d%% 읽음"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O formato .%@ não é compatível — escolha EPUB, PDF ou TXT"
+            "value" : "%d%% lido"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Формат .%@ не поддерживается — выберите EPUB, PDF или TXT"
+            "value" : "Прочитано %d%%"
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ไม่รองรับไฟล์ .%@ — โปรดเลือก EPUB, PDF หรือ TXT"
+            "value" : "อ่านแล้ว %d%%"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ".%@ biçimi desteklenmiyor — EPUB, PDF veya TXT seçin"
+            "value" : "%%%d okundu"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không hỗ trợ định dạng .%@ — hãy chọn EPUB, PDF hoặc TXT"
+            "value" : "Đã đọc %d%%"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不支持 .%@ 格式，请选择 EPUB、PDF 或 TXT"
+            "value" : "已读 %d%%"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ".%@ 格式不受支援，請選擇 EPUB、PDF 或 TXT"
+            "value" : "已讀 %d%%"
           }
         }
       }
@@ -5806,107 +5809,6 @@
         }
       }
     },
-    "Not Started" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لم تبدأ بعد"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch nicht begonnen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin empezar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pas commencé"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "शुरू नहीं हुई"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Belum Dimulai"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non iniziato"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未読"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "시작 전"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não iniciado"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не начато"
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ยังไม่เริ่มอ่าน"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Başlanmadı"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chưa đọc"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未开始"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未開始"
-          }
-        }
-      }
-    },
     "Not a valid EPUB or ZIP file." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6004,6 +5906,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不是有效的 EPUB / ZIP 檔案"
+          }
+        }
+      }
+    },
+    "Not Started" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم تبدأ بعد"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht begonnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin empezar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas commencé"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "शुरू नहीं हुई"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belum Dimulai"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non iniziato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未読"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작 전"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não iniciado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не начато"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ยังไม่เริ่มอ่าน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlanmadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa đọc"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未开始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未開始"
           }
         }
       }
@@ -6913,6 +6916,113 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隱私權政策"
+          }
+        }
+      }
+    },
+    "privacy.fullText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنشر شركة Shaanxi Yunxin Industry Co., Ltd. تطبيق StillRead. يعمل التطبيق بالكامل على جهازك ولا يجمع البيانات الشخصية أو يتتبعها أو يبيعها أو ينقلها. لا يلزم إنشاء حساب، ولا يحتوي التطبيق على إعلانات أو حزم تحليل.\n\nتُحفظ الكتب المستوردة وتقدم القراءة والإشارات المرجعية والتمييز والإعدادات وإحصاءات القراءة محليًا. يستخدم StillRead خدمات نظام Apple لفتح المستندات وعرض ملفات PDF ومعالجة EPUB وتوفير تحويل النص إلى كلام على الجهاز؛ ولا يُرسل محتواك إلينا.\n\nتؤدي إزالة كتاب إلى حذف نسخته وبيانات القراءة المرتبطة به. ويؤدي حذف StillRead إلى إزالة بياناته المحلية المتبقية، مع مراعاة إعدادات النسخ الاحتياطي لجهازك.\n\nإذا تغيرت هذه الممارسات، فسيتم تحديث هذه السياسة قبل إصدار النسخة الجديدة. للتواصل: yunxin@yunxinzc.com."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead wird von Shaanxi Yunxin Industry Co., Ltd. veröffentlicht. Die App arbeitet vollständig auf deinem Gerät und erfasst, verfolgt, verkauft oder überträgt keine personenbezogenen Daten. Es ist kein Konto erforderlich; Werbung und Analyse-SDKs sind nicht enthalten.\n\nImportierte Bücher, Lesefortschritt, Lesezeichen, Markierungen, Einstellungen und Lesestatistiken werden lokal gespeichert. StillRead nutzt Apple-Systemdienste zum Öffnen von Dokumenten, Anzeigen von PDFs, Darstellen von EPUB-Dateien und für die Sprachausgabe auf dem Gerät; deine Inhalte werden nicht an uns gesendet.\n\nBeim Entfernen eines Buchs werden dessen Kopie und zugehörige Lesedaten gelöscht. Beim Löschen von StillRead werden die übrigen lokalen Daten entfernt, vorbehaltlich deiner Gerätesicherung.\n\nWenn sich diese Praktiken ändern, wird diese Richtlinie vor Veröffentlichung der neuen Version aktualisiert. Kontakt: yunxin@yunxinzc.com."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead is published by Shaanxi Yunxin Industry Co., Ltd. It works entirely on your device and does not collect, track, sell, or transmit personal data. No account is required, and the app contains no advertising or analytics SDKs.\n\nImported books, reading progress, bookmarks, highlights, settings, and reading statistics are stored locally. StillRead uses Apple system services to open documents, display PDFs, render EPUB files, and provide on-device text-to-speech; your content is not sent to us.\n\nRemoving a book deletes its copied file and related reading data. Deleting StillRead removes its remaining local data, subject to your device backup settings.\n\nIf these practices change, this policy will be updated before the new version is released. Contact: yunxin@yunxinzc.com."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead es publicado por Shaanxi Yunxin Industry Co., Ltd. Funciona completamente en tu dispositivo y no recopila, rastrea, vende ni transmite datos personales. No requiere cuenta ni incluye publicidad o SDK de análisis.\n\nLos libros importados, el progreso, los marcadores, los subrayados, los ajustes y las estadísticas de lectura se guardan localmente. StillRead usa servicios del sistema de Apple para abrir documentos, mostrar PDF, representar EPUB y ofrecer texto a voz en el dispositivo; tu contenido no se nos envía.\n\nAl eliminar un libro se borran su copia y los datos de lectura relacionados. Al eliminar StillRead se borran los datos locales restantes, según la configuración de copia de seguridad del dispositivo.\n\nSi estas prácticas cambian, esta política se actualizará antes de publicar la nueva versión. Contacto: yunxin@yunxinzc.com."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead est publié par Shaanxi Yunxin Industry Co., Ltd. L’app fonctionne entièrement sur votre appareil et ne collecte, ne suit, ne vend ni ne transmet aucune donnée personnelle. Aucun compte n’est requis et l’app ne contient ni publicité ni SDK d’analyse.\n\nLes livres importés, la progression, les signets, les surlignages, les réglages et les statistiques de lecture sont stockés localement. StillRead utilise les services système Apple pour ouvrir les documents, afficher les PDF, restituer les EPUB et fournir la synthèse vocale sur l’appareil ; votre contenu ne nous est pas envoyé.\n\nLa suppression d’un livre efface sa copie et ses données de lecture. La suppression de StillRead efface ses autres données locales, sous réserve des réglages de sauvegarde de l’appareil.\n\nSi ces pratiques changent, cette politique sera mise à jour avant la sortie de la nouvelle version. Contact : yunxin@yunxinzc.com."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead को Shaanxi Yunxin Industry Co., Ltd. प्रकाशित करती है। यह पूरी तरह आपके डिवाइस पर काम करता है और व्यक्तिगत डेटा एकत्र, ट्रैक, बेचता या भेजता नहीं है। किसी खाते की आवश्यकता नहीं है और ऐप में विज्ञापन या एनालिटिक्स SDK नहीं हैं।\n\nआयात की गई किताबें, पढ़ने की प्रगति, बुकमार्क, हाइलाइट, सेटिंग्स और पढ़ने के आँकड़े स्थानीय रूप से सहेजे जाते हैं। StillRead दस्तावेज़ खोलने, PDF दिखाने, EPUB प्रस्तुत करने और डिवाइस पर टेक्स्ट-टू-स्पीच के लिए Apple सिस्टम सेवाओं का उपयोग करता है; आपकी सामग्री हमें नहीं भेजी जाती।\n\nकिताब हटाने पर उसकी कॉपी और संबंधित पढ़ने का डेटा मिट जाता है। StillRead हटाने पर शेष स्थानीय डेटा भी मिट जाता है, जो आपके डिवाइस की बैकअप सेटिंग्स के अधीन है।\n\nइन प्रथाओं में बदलाव होने पर नई संस्करण जारी होने से पहले यह नीति अपडेट की जाएगी। संपर्क: yunxin@yunxinzc.com।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead diterbitkan oleh Shaanxi Yunxin Industry Co., Ltd. Aplikasi bekerja sepenuhnya di perangkat Anda dan tidak mengumpulkan, melacak, menjual, atau mengirimkan data pribadi. Akun tidak diperlukan, serta tidak ada iklan atau SDK analitik.\n\nBuku yang diimpor, progres membaca, penanda, sorotan, pengaturan, dan statistik membaca disimpan secara lokal. StillRead memakai layanan sistem Apple untuk membuka dokumen, menampilkan PDF, merender EPUB, dan menyediakan text-to-speech di perangkat; konten Anda tidak dikirim kepada kami.\n\nMenghapus buku akan menghapus salinan dan data baca terkait. Menghapus StillRead akan menghapus data lokal yang tersisa, sesuai pengaturan cadangan perangkat Anda.\n\nJika praktik ini berubah, kebijakan ini akan diperbarui sebelum versi baru dirilis. Kontak: yunxin@yunxinzc.com."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead è pubblicato da Shaanxi Yunxin Industry Co., Ltd. Funziona interamente sul dispositivo e non raccoglie, traccia, vende o trasmette dati personali. Non richiede un account e non contiene pubblicità o SDK di analisi.\n\nI libri importati, l’avanzamento, i segnalibri, le evidenziazioni, le impostazioni e le statistiche di lettura sono archiviati localmente. StillRead usa i servizi di sistema Apple per aprire documenti, mostrare PDF, visualizzare EPUB e fornire la sintesi vocale sul dispositivo; i contenuti non ci vengono inviati.\n\nRimuovendo un libro si eliminano la copia e i relativi dati di lettura. Eliminando StillRead si rimuovono i dati locali rimanenti, in base alle impostazioni di backup del dispositivo.\n\nSe queste pratiche cambieranno, l’informativa verrà aggiornata prima del rilascio della nuova versione. Contatto: yunxin@yunxinzc.com."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillReadはShaanxi Yunxin Industry Co., Ltd.が提供します。すべての処理はデバイス上で行われ、個人データの収集、追跡、販売、送信は行いません。アカウントは不要で、広告や分析SDKも含まれていません。\n\n読み込んだ本、読書進捗、しおり、ハイライト、設定、読書統計はローカルに保存されます。StillReadは、書類の読み込み、PDF表示、EPUB描画、デバイス上の読み上げにAppleのシステムサービスを使用しますが、コンテンツを当社へ送信しません。\n\n本を削除すると、そのコピーと関連する読書データが削除されます。StillReadを削除すると、デバイスのバックアップ設定に従い、残りのローカルデータも削除されます。\n\nこれらの取り扱いを変更する場合は、新しいバージョンの公開前に本ポリシーを更新します。連絡先：yunxin@yunxinzc.com。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead는 Shaanxi Yunxin Industry Co., Ltd.가 제공합니다. 모든 기능은 기기에서 작동하며 개인정보를 수집, 추적, 판매 또는 전송하지 않습니다. 계정이 필요 없고 광고나 분석 SDK도 포함하지 않습니다.\n\n가져온 책, 읽기 진행률, 책갈피, 하이라이트, 설정 및 읽기 통계는 로컬에 저장됩니다. StillRead는 문서 열기, PDF 표시, EPUB 렌더링 및 기기 내 텍스트 읽어주기에 Apple 시스템 서비스를 사용하며 콘텐츠를 당사에 보내지 않습니다.\n\n책을 삭제하면 복사된 파일과 관련 읽기 데이터가 삭제됩니다. StillRead를 삭제하면 기기 백업 설정에 따라 남은 로컬 데이터도 삭제됩니다.\n\n이러한 방침이 변경되면 새 버전 출시 전에 본 정책을 업데이트합니다. 문의: yunxin@yunxinzc.com."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O StillRead é publicado pela Shaanxi Yunxin Industry Co., Ltd. Ele funciona inteiramente no dispositivo e não coleta, rastreia, vende nem transmite dados pessoais. Não exige conta e não contém publicidade ou SDKs de análise.\n\nLivros importados, progresso, marcadores, destaques, ajustes e estatísticas de leitura são armazenados localmente. O StillRead usa serviços do sistema Apple para abrir documentos, exibir PDFs, renderizar EPUBs e fornecer texto para fala no dispositivo; seu conteúdo não é enviado para nós.\n\nRemover um livro exclui sua cópia e os dados de leitura relacionados. Excluir o StillRead remove os dados locais restantes, conforme os ajustes de backup do dispositivo.\n\nSe essas práticas mudarem, esta política será atualizada antes do lançamento da nova versão. Contato: yunxin@yunxinzc.com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead выпускается компанией Shaanxi Yunxin Industry Co., Ltd. Приложение полностью работает на устройстве и не собирает, не отслеживает, не продаёт и не передаёт персональные данные. Аккаунт не требуется; рекламы и SDK аналитики нет.\n\nИмпортированные книги, прогресс, закладки, выделения, настройки и статистика чтения хранятся локально. StillRead использует системные службы Apple для открытия документов, показа PDF, отображения EPUB и озвучивания на устройстве; ваши материалы нам не отправляются.\n\nПри удалении книги удаляются её копия и связанные данные чтения. При удалении StillRead удаляются остальные локальные данные с учётом настроек резервного копирования устройства.\n\nЕсли эти правила изменятся, политика будет обновлена до выпуска новой версии. Контакт: yunxin@yunxinzc.com."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead เผยแพร่โดย Shaanxi Yunxin Industry Co., Ltd. แอปทำงานทั้งหมดบนอุปกรณ์และไม่เก็บ ติดตาม ขาย หรือส่งข้อมูลส่วนบุคคล ไม่ต้องมีบัญชี และไม่มีโฆษณาหรือ SDK วิเคราะห์ข้อมูล\n\nหนังสือที่นำเข้า ความคืบหน้า ที่คั่นหน้า ไฮไลต์ การตั้งค่า และสถิติการอ่านจะเก็บไว้ในเครื่อง StillRead ใช้บริการระบบของ Apple เพื่อเปิดเอกสาร แสดง PDF เรนเดอร์ EPUB และอ่านข้อความบนอุปกรณ์ โดยไม่ส่งเนื้อหาของคุณให้เรา\n\nการลบหนังสือจะลบสำเนาและข้อมูลการอ่านที่เกี่ยวข้อง การลบ StillRead จะลบข้อมูลในเครื่องที่เหลือ โดยขึ้นอยู่กับการตั้งค่าการสำรองข้อมูลของอุปกรณ์\n\nหากแนวปฏิบัตินี้เปลี่ยนแปลง นโยบายจะได้รับการปรับปรุงก่อนเผยแพร่เวอร์ชันใหม่ ติดต่อ: yunxin@yunxinzc.com"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead, Shaanxi Yunxin Industry Co., Ltd. tarafından yayımlanır. Uygulama tamamen cihazınızda çalışır; kişisel verileri toplamaz, izlemez, satmaz veya iletmez. Hesap gerekmez; reklam veya analiz SDK’sı içermez.\n\nİçe aktarılan kitaplar, okuma ilerlemesi, yer imleri, vurgular, ayarlar ve okuma istatistikleri yerel olarak saklanır. StillRead belgeleri açmak, PDF görüntülemek, EPUB işlemek ve cihazda metni seslendirmek için Apple sistem hizmetlerini kullanır; içeriğiniz bize gönderilmez.\n\nBir kitabı kaldırmak, kopyasını ve ilgili okuma verilerini siler. StillRead’i silmek, cihazınızın yedekleme ayarlarına bağlı olarak kalan yerel verileri kaldırır.\n\nBu uygulamalar değişirse politika yeni sürüm yayımlanmadan önce güncellenir. İletişim: yunxin@yunxinzc.com."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead do Shaanxi Yunxin Industry Co., Ltd. phát hành. Ứng dụng hoạt động hoàn toàn trên thiết bị và không thu thập, theo dõi, bán hoặc truyền dữ liệu cá nhân. Không cần tài khoản và ứng dụng không chứa quảng cáo hay SDK phân tích.\n\nSách đã nhập, tiến độ đọc, dấu trang, phần tô sáng, cài đặt và thống kê đọc được lưu cục bộ. StillRead dùng dịch vụ hệ thống của Apple để mở tài liệu, hiển thị PDF, kết xuất EPUB và đọc văn bản trên thiết bị; nội dung của bạn không được gửi cho chúng tôi.\n\nXóa một cuốn sách sẽ xóa bản sao và dữ liệu đọc liên quan. Xóa StillRead sẽ xóa dữ liệu cục bộ còn lại, tùy theo cài đặt sao lưu của thiết bị.\n\nNếu các cách xử lý này thay đổi, chính sách sẽ được cập nhật trước khi phát hành phiên bản mới. Liên hệ: yunxin@yunxinzc.com."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead 由陕西云鑫实业有限公司发布。App 完全在你的设备上运行，不收集、跟踪、出售或传输个人数据；无需注册账号，也不包含广告或分析 SDK。\n\n导入的书籍、阅读进度、书签、划线、阅读设置和阅读统计均保存在本设备。StillRead 使用 Apple 系统服务打开文档、显示 PDF、渲染 EPUB 及提供设备端朗读，不会把你的内容发送给我们。\n\n移除书籍会删除 App 内的文件副本及相关阅读数据。删除 StillRead 会移除其余本地数据，但仍受设备备份设置影响。\n\n如果上述做法发生变化，我们会在新版本发布前更新本政策。联系方式：yunxin@yunxinzc.com。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead 由陝西雲鑫實業有限公司發佈。App 完全在你的裝置上運作，不會收集、追蹤、出售或傳輸個人資料；無需註冊帳號，也不包含廣告或分析 SDK。\n\n匯入的書籍、閱讀進度、書籤、劃線、閱讀設定和閱讀統計均儲存在本裝置。StillRead 使用 Apple 系統服務開啟文件、顯示 PDF、呈現 EPUB 及提供裝置端朗讀，不會將你的內容傳送給我們。\n\n移除書籍會刪除 App 內的檔案副本及相關閱讀資料。刪除 StillRead 會移除其餘本機資料，但仍受裝置備份設定影響。\n\n如上述做法有變更，我們會在新版本發佈前更新本政策。聯絡方式：yunxin@yunxinzc.com。"
           }
         }
       }
@@ -9948,6 +10058,113 @@
         }
       }
     },
+    "terms.fullText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باستخدام StillRead، فإنك توافق على هذه الشروط. يمنحك StillRead ترخيصًا شخصيًا غير قابل للتحويل لاستخدام التطبيق على أجهزة Apple المرتبطة بحسابك، وفقًا لقواعد Apple.\n\nتحتفظ بملكية الكتب والمستندات التي تستوردها، وتتحمل مسؤولية امتلاك حق استخدامها. لا يجوز إساءة استخدام التطبيق أو تعطيله أو توزيع محتوى غير قانوني من خلاله أو إجراء هندسة عكسية له إلا حيث يسمح القانون المعمول به.\n\nStillRead قارئ يعمل دون اتصال. قد يختلف توافق الملفات لأن مستندات EPUB وPDF وTXT قد تستخدم هياكل أو خطوطًا أو ترميزات مختلفة. يُقدّم التطبيق كما هو متاح دون ضمان عرض كل مستند بصورة مثالية. وفي الحدود التي يسمح بها القانون، لا يتحمل الناشر مسؤولية الخسائر غير المباشرة أو التبعية.\n\nقد تُحدّث هذه الشروط مع الإصدارات المستقبلية. استمرار استخدام إصدار جديد يعني قبول شروطه الحالية. للتواصل: yunxin@yunxinzc.com."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit der Nutzung von StillRead stimmst du diesen Bedingungen zu. StillRead gewährt dir eine persönliche, nicht übertragbare Lizenz zur Nutzung der App auf Apple-Geräten, die mit deinem Account verknüpft sind, vorbehaltlich der Apple-Regeln.\n\nDu behältst das Eigentum an importierten Büchern und Dokumenten und bist dafür verantwortlich, zu deren Nutzung berechtigt zu sein. Du darfst die App nicht missbrauchen, stören, rechtswidrige Inhalte darüber verbreiten oder sie zurückentwickeln, außer soweit geltendes Recht dies erlaubt.\n\nStillRead ist ein Offline-Reader. Die Dateikompatibilität kann variieren, da EPUB-, PDF- und TXT-Dokumente unterschiedliche Strukturen, Schriften oder Codierungen verwenden können. Die App wird wie verfügbar bereitgestellt, ohne Garantie, dass jedes Dokument perfekt dargestellt wird. Soweit gesetzlich zulässig, haftet der Herausgeber nicht für indirekte Schäden oder Folgeschäden.\n\nDiese Bedingungen können mit zukünftigen Versionen aktualisiert werden. Die weitere Nutzung einer neuen Version gilt als Zustimmung zu den jeweils aktuellen Bedingungen. Kontakt: yunxin@yunxinzc.com."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By using StillRead, you agree to these terms. StillRead grants you a personal, non-transferable license to use the app on Apple devices associated with your account, subject to Apple's rules.\n\nYou keep ownership of books and documents you import and are responsible for having the right to use them. You may not misuse the app, disrupt it, distribute unlawful content through it, or reverse engineer it except where applicable law permits.\n\nStillRead is an offline reader. File compatibility can vary because EPUB, PDF, and TXT documents may use different structures, fonts, or encodings. The app is provided as available without a guarantee that every document will render perfectly. To the extent allowed by law, the publisher is not liable for indirect or consequential loss.\n\nThese terms may be updated with future versions. Continuing to use a new version means accepting its current terms. Contact: yunxin@yunxinzc.com."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al usar StillRead aceptas estas condiciones. StillRead te concede una licencia personal e intransferible para usar la app en dispositivos Apple asociados a tu cuenta, sujeta a las normas de Apple.\n\nConservas la propiedad de los libros y documentos que importes y eres responsable de tener derecho a utilizarlos. No puedes hacer un uso indebido de la app, interrumpirla, distribuir contenido ilegal mediante ella ni aplicar ingeniería inversa, salvo cuando la ley aplicable lo permita.\n\nStillRead es un lector sin conexión. La compatibilidad puede variar porque los documentos EPUB, PDF y TXT pueden usar estructuras, fuentes o codificaciones distintas. La app se proporciona según disponibilidad, sin garantizar que todos los documentos se muestren perfectamente. En la medida permitida por la ley, el editor no responde por pérdidas indirectas o consecuentes.\n\nEstas condiciones pueden actualizarse en versiones futuras. Seguir usando una nueva versión implica aceptar sus condiciones vigentes. Contacto: yunxin@yunxinzc.com."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En utilisant StillRead, vous acceptez ces conditions. StillRead vous accorde une licence personnelle et non transférable pour utiliser l’app sur les appareils Apple associés à votre compte, sous réserve des règles d’Apple.\n\nVous restez propriétaire des livres et documents importés et devez disposer du droit de les utiliser. Vous ne devez pas détourner l’app de son usage, la perturber, y distribuer du contenu illégal ni procéder à une ingénierie inverse, sauf si la loi applicable l’autorise.\n\nStillRead est un lecteur hors ligne. La compatibilité peut varier, car les documents EPUB, PDF et TXT peuvent utiliser des structures, polices ou encodages différents. L’app est fournie selon sa disponibilité, sans garantie que chaque document sera rendu parfaitement. Dans les limites autorisées par la loi, l’éditeur n’est pas responsable des pertes indirectes ou consécutives.\n\nCes conditions peuvent être mises à jour avec de futures versions. Continuer à utiliser une nouvelle version signifie accepter ses conditions en vigueur. Contact : yunxin@yunxinzc.com."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead का उपयोग करके आप इन शर्तों से सहमत होते हैं। StillRead आपको Apple के नियमों के अधीन, आपके खाते से जुड़े Apple डिवाइस पर ऐप उपयोग करने का व्यक्तिगत और गैर-हस्तांतरणीय लाइसेंस देता है।\n\nआप आयात की गई किताबों और दस्तावेज़ों का स्वामित्व बनाए रखते हैं और उनका उपयोग करने का अधिकार होना आपकी जिम्मेदारी है। लागू कानून की अनुमति के अलावा आप ऐप का दुरुपयोग, बाधित, इसके माध्यम से गैरकानूनी सामग्री वितरित या रिवर्स इंजीनियर नहीं कर सकते।\n\nStillRead एक ऑफ़लाइन रीडर है। EPUB, PDF और TXT दस्तावेज़ों की संरचना, फ़ॉन्ट या एन्कोडिंग अलग होने से फ़ाइल संगतता बदल सकती है। ऐप उपलब्ध रूप में दिया जाता है और हर दस्तावेज़ के पूर्ण रूप से सही दिखने की गारंटी नहीं है। कानून द्वारा अनुमत सीमा तक प्रकाशक अप्रत्यक्ष या परिणामी नुकसान के लिए उत्तरदायी नहीं है।\n\nभविष्य के संस्करणों के साथ ये शर्तें अपडेट हो सकती हैं। नए संस्करण का उपयोग जारी रखना उसकी वर्तमान शर्तें स्वीकार करना है। संपर्क: yunxin@yunxinzc.com।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dengan menggunakan StillRead, Anda menyetujui ketentuan ini. StillRead memberi Anda lisensi pribadi yang tidak dapat dialihkan untuk memakai aplikasi di perangkat Apple yang terkait dengan akun Anda, sesuai aturan Apple.\n\nAnda tetap memiliki buku dan dokumen yang diimpor serta bertanggung jawab untuk memiliki hak menggunakannya. Anda tidak boleh menyalahgunakan atau mengganggu aplikasi, mendistribusikan konten melanggar hukum melaluinya, atau merekayasa balik kecuali diizinkan hukum yang berlaku.\n\nStillRead adalah pembaca luring. Kompatibilitas dapat berbeda karena dokumen EPUB, PDF, dan TXT dapat memakai struktur, font, atau pengodean yang berbeda. Aplikasi disediakan sebagaimana tersedia tanpa jaminan setiap dokumen akan tampil sempurna. Sejauh diizinkan hukum, penerbit tidak bertanggung jawab atas kerugian tidak langsung atau konsekuensial.\n\nKetentuan ini dapat diperbarui dalam versi mendatang. Melanjutkan penggunaan versi baru berarti menerima ketentuannya saat ini. Kontak: yunxin@yunxinzc.com."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilizzando StillRead accetti questi termini. StillRead ti concede una licenza personale e non trasferibile per usare l’app sui dispositivi Apple associati al tuo account, nel rispetto delle regole Apple.\n\nMantieni la proprietà dei libri e documenti importati e sei responsabile di avere il diritto di utilizzarli. Non puoi usare impropriamente o compromettere l’app, distribuire contenuti illegali tramite essa o eseguire reverse engineering, salvo quanto consentito dalla legge applicabile.\n\nStillRead è un lettore offline. La compatibilità può variare perché i documenti EPUB, PDF e TXT possono usare strutture, caratteri o codifiche diverse. L’app è fornita come disponibile, senza garanzia che ogni documento venga visualizzato perfettamente. Nei limiti consentiti dalla legge, l’editore non risponde di perdite indirette o consequenziali.\n\nQuesti termini possono essere aggiornati nelle versioni future. Continuare a usare una nuova versione significa accettarne i termini correnti. Contatto: yunxin@yunxinzc.com."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillReadを使用することで、本規約に同意したものとみなされます。StillReadは、Appleの規則に従い、アカウントに関連付けられたApple製デバイスで本Appを使用するための個人的かつ譲渡不能なライセンスを付与します。\n\n読み込んだ本や書類の所有権は利用者にあり、それらを使用する権利を有する責任も利用者が負います。適用法で認められる場合を除き、Appの悪用や妨害、違法コンテンツの配布、リバースエンジニアリングは禁止されます。\n\nStillReadはオフラインリーダーです。EPUB、PDF、TXTは構造、フォント、文字コードが異なるため、互換性には差があります。本Appは利用可能な状態で提供され、すべての書類が完全に表示されることを保証しません。法律で認められる範囲で、発行者は間接損害または結果的損害について責任を負いません。\n\n本規約は将来のバージョンで更新される場合があります。新しいバージョンを継続して使用すると、その時点の規約に同意したものとみなされます。連絡先：yunxin@yunxinzc.com。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead를 사용하면 본 약관에 동의하는 것입니다. StillRead는 Apple 규칙에 따라 계정과 연결된 Apple 기기에서 앱을 사용할 수 있는 개인적이고 양도 불가능한 라이선스를 부여합니다.\n\n가져온 책과 문서의 소유권은 사용자에게 있으며 이를 사용할 권리를 확보할 책임도 사용자에게 있습니다. 관련 법률이 허용하는 경우를 제외하고 앱을 오용 또는 방해하거나 불법 콘텐츠를 배포하거나 리버스 엔지니어링할 수 없습니다.\n\nStillRead는 오프라인 리더입니다. EPUB, PDF 및 TXT 문서는 구조, 글꼴 또는 인코딩이 다를 수 있어 파일 호환성이 달라질 수 있습니다. 앱은 이용 가능한 상태로 제공되며 모든 문서가 완벽하게 표시된다는 보장은 없습니다. 법률이 허용하는 범위에서 게시자는 간접적 또는 결과적 손실에 책임지지 않습니다.\n\n본 약관은 향후 버전에서 변경될 수 있습니다. 새 버전을 계속 사용하면 당시 약관에 동의하는 것으로 봅니다. 문의: yunxin@yunxinzc.com."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ao usar o StillRead, você concorda com estes termos. O StillRead concede uma licença pessoal e intransferível para usar o app em dispositivos Apple associados à sua conta, sujeita às regras da Apple.\n\nVocê mantém a propriedade dos livros e documentos importados e é responsável por ter o direito de usá-los. Você não pode usar o app indevidamente, interrompê-lo, distribuir conteúdo ilegal por meio dele nem fazer engenharia reversa, salvo quando permitido pela lei aplicável.\n\nO StillRead é um leitor offline. A compatibilidade pode variar porque documentos EPUB, PDF e TXT podem usar estruturas, fontes ou codificações diferentes. O app é fornecido conforme disponível, sem garantia de que todos os documentos serão exibidos perfeitamente. Até o limite permitido por lei, a publicadora não se responsabiliza por perdas indiretas ou consequentes.\n\nEstes termos podem ser atualizados em versões futuras. Continuar usando uma nova versão significa aceitar os termos vigentes. Contato: yunxin@yunxinzc.com."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Используя StillRead, вы соглашаетесь с этими условиями. StillRead предоставляет вам личную непередаваемую лицензию на использование приложения на устройствах Apple, связанных с вашим аккаунтом, с соблюдением правил Apple.\n\nВы сохраняете права на импортированные книги и документы и отвечаете за наличие права на их использование. Запрещено использовать приложение ненадлежащим образом, нарушать его работу, распространять через него незаконные материалы или выполнять обратную разработку, кроме случаев, разрешённых законом.\n\nStillRead — офлайн-читалка. Совместимость может различаться, поскольку EPUB, PDF и TXT используют разные структуры, шрифты и кодировки. Приложение предоставляется в доступном виде без гарантии идеального отображения каждого документа. В пределах, разрешённых законом, издатель не отвечает за косвенные или последующие убытки.\n\nЭти условия могут обновляться в будущих версиях. Продолжая использовать новую версию, вы принимаете действующие условия. Контакт: yunxin@yunxinzc.com."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เมื่อใช้ StillRead คุณยอมรับข้อกำหนดเหล่านี้ StillRead ให้สิทธิ์ส่วนบุคคลที่โอนไม่ได้ในการใช้แอปบนอุปกรณ์ Apple ที่เชื่อมโยงกับบัญชีของคุณ ภายใต้กฎของ Apple\n\nคุณยังคงเป็นเจ้าของหนังสือและเอกสารที่นำเข้า และมีหน้าที่ต้องมีสิทธิ์ใช้งาน ห้ามใช้แอปในทางที่ผิด รบกวนการทำงาน แจกจ่ายเนื้อหาที่ผิดกฎหมายผ่านแอป หรือทำวิศวกรรมย้อนกลับ เว้นแต่กฎหมายอนุญาต\n\nStillRead เป็นโปรแกรมอ่านแบบออฟไลน์ ความเข้ากันได้ของไฟล์อาจแตกต่างกัน เพราะเอกสาร EPUB, PDF และ TXT อาจใช้โครงสร้าง แบบอักษร หรือการเข้ารหัสต่างกัน แอปให้บริการตามสภาพที่มีอยู่โดยไม่รับประกันว่าเอกสารทุกไฟล์จะแสดงผลสมบูรณ์ ภายในขอบเขตที่กฎหมายอนุญาต ผู้เผยแพร่ไม่รับผิดชอบต่อความเสียหายทางอ้อมหรือที่เป็นผลสืบเนื่อง\n\nข้อกำหนดนี้อาจอัปเดตในเวอร์ชันอนาคต การใช้เวอร์ชันใหม่ต่อถือว่ายอมรับข้อกำหนดปัจจุบัน ติดต่อ: yunxin@yunxinzc.com"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StillRead’i kullanarak bu koşulları kabul edersiniz. StillRead, Apple kurallarına tabi olarak, hesabınızla ilişkili Apple cihazlarında uygulamayı kullanmanız için kişisel ve devredilemez bir lisans verir.\n\nİçe aktardığınız kitap ve belgelerin mülkiyeti sizde kalır ve bunları kullanma hakkına sahip olmaktan siz sorumlusunuz. Yürürlükteki yasaların izin verdiği durumlar dışında uygulamayı kötüye kullanamaz, çalışmasını bozamaz, yasa dışı içerik dağıtamaz veya tersine mühendislik yapamazsınız.\n\nStillRead çevrimdışı bir okuyucudur. EPUB, PDF ve TXT belgeleri farklı yapılar, yazı tipleri veya kodlamalar kullanabileceğinden dosya uyumluluğu değişebilir. Uygulama mevcut haliyle sunulur ve her belgenin kusursuz görüntüleneceği garanti edilmez. Yasaların izin verdiği ölçüde yayıncı dolaylı veya sonuç olarak doğan kayıplardan sorumlu değildir.\n\nBu koşullar gelecekteki sürümlerde güncellenebilir. Yeni bir sürümü kullanmaya devam etmek, güncel koşulları kabul ettiğiniz anlamına gelir. İletişim: yunxin@yunxinzc.com."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khi sử dụng StillRead, bạn đồng ý với các điều khoản này. StillRead cấp cho bạn giấy phép cá nhân, không thể chuyển nhượng để dùng ứng dụng trên các thiết bị Apple liên kết với tài khoản của bạn, theo quy tắc của Apple.\n\nBạn giữ quyền sở hữu sách và tài liệu đã nhập và chịu trách nhiệm có quyền sử dụng chúng. Bạn không được lạm dụng hoặc làm gián đoạn ứng dụng, phân phối nội dung trái pháp luật qua ứng dụng hoặc dịch ngược, trừ khi pháp luật cho phép.\n\nStillRead là trình đọc ngoại tuyến. Khả năng tương thích có thể khác nhau vì tài liệu EPUB, PDF và TXT có thể dùng cấu trúc, phông chữ hoặc bảng mã khác nhau. Ứng dụng được cung cấp theo hiện trạng mà không bảo đảm mọi tài liệu đều hiển thị hoàn hảo. Trong phạm vi pháp luật cho phép, nhà phát hành không chịu trách nhiệm cho tổn thất gián tiếp hoặc hệ quả.\n\nCác điều khoản này có thể được cập nhật trong các phiên bản sau. Tiếp tục dùng phiên bản mới đồng nghĩa chấp nhận điều khoản hiện hành. Liên hệ: yunxin@yunxinzc.com."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 StillRead 即表示你同意本协议。StillRead 授予你一项个人、不可转让的许可，可在与你账号关联的 Apple 设备上使用本 App，并须遵守 Apple 的相关规则。\n\n你保留对导入书籍和文档的所有权，并有责任确保自己拥有合法使用权。除适用法律允许外，不得滥用或干扰 App、通过 App 传播违法内容，或进行逆向工程。\n\nStillRead 是离线阅读器。EPUB、PDF 和 TXT 文档可能采用不同结构、字体或编码，因此兼容性会有差异。App 按现状提供，不保证每份文档都能完美显示。在法律允许的范围内，发布者不对间接或后果性损失承担责任。\n\n本协议可能随未来版本更新。继续使用新版本即表示接受当时有效的协议。联系方式：yunxin@yunxinzc.com。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 StillRead 即表示你同意本協議。StillRead 授予你一項個人、不可轉讓的授權，可在與你帳號關聯的 Apple 裝置上使用本 App，並須遵守 Apple 的相關規則。\n\n你保留對匯入書籍和文件的所有權，並有責任確保自己擁有合法使用權。除適用法律允許外，不得濫用或干擾 App、透過 App 傳播違法內容，或進行逆向工程。\n\nStillRead 是離線閱讀器。EPUB、PDF 和 TXT 文件可能採用不同結構、字體或編碼，因此相容性會有差異。App 按現狀提供，不保證每份文件都能完美顯示。在法律允許的範圍內，發佈者不對間接或後果性損失承擔責任。\n\n本協議可能隨未來版本更新。繼續使用新版本即表示接受當時有效的協議。聯絡方式：yunxin@yunxinzc.com。"
+          }
+        }
+      }
+    },
     "The file may be damaged or deleted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10954,220 +11171,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "黃色"
-          }
-        }
-      }
-    },
-    "privacy.fullText" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تنشر شركة Shaanxi Yunxin Industry Co., Ltd. تطبيق StillRead. يعمل التطبيق بالكامل على جهازك ولا يجمع البيانات الشخصية أو يتتبعها أو يبيعها أو ينقلها. لا يلزم إنشاء حساب، ولا يحتوي التطبيق على إعلانات أو حزم تحليل.\n\nتُحفظ الكتب المستوردة وتقدم القراءة والإشارات المرجعية والتمييز والإعدادات وإحصاءات القراءة محليًا. يستخدم StillRead خدمات نظام Apple لفتح المستندات وعرض ملفات PDF ومعالجة EPUB وتوفير تحويل النص إلى كلام على الجهاز؛ ولا يُرسل محتواك إلينا.\n\nتؤدي إزالة كتاب إلى حذف نسخته وبيانات القراءة المرتبطة به. ويؤدي حذف StillRead إلى إزالة بياناته المحلية المتبقية، مع مراعاة إعدادات النسخ الاحتياطي لجهازك.\n\nإذا تغيرت هذه الممارسات، فسيتم تحديث هذه السياسة قبل إصدار النسخة الجديدة. للتواصل: yunxin@yunxinzc.com."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead wird von Shaanxi Yunxin Industry Co., Ltd. veröffentlicht. Die App arbeitet vollständig auf deinem Gerät und erfasst, verfolgt, verkauft oder überträgt keine personenbezogenen Daten. Es ist kein Konto erforderlich; Werbung und Analyse-SDKs sind nicht enthalten.\n\nImportierte Bücher, Lesefortschritt, Lesezeichen, Markierungen, Einstellungen und Lesestatistiken werden lokal gespeichert. StillRead nutzt Apple-Systemdienste zum Öffnen von Dokumenten, Anzeigen von PDFs, Darstellen von EPUB-Dateien und für die Sprachausgabe auf dem Gerät; deine Inhalte werden nicht an uns gesendet.\n\nBeim Entfernen eines Buchs werden dessen Kopie und zugehörige Lesedaten gelöscht. Beim Löschen von StillRead werden die übrigen lokalen Daten entfernt, vorbehaltlich deiner Gerätesicherung.\n\nWenn sich diese Praktiken ändern, wird diese Richtlinie vor Veröffentlichung der neuen Version aktualisiert. Kontakt: yunxin@yunxinzc.com."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead is published by Shaanxi Yunxin Industry Co., Ltd. It works entirely on your device and does not collect, track, sell, or transmit personal data. No account is required, and the app contains no advertising or analytics SDKs.\n\nImported books, reading progress, bookmarks, highlights, settings, and reading statistics are stored locally. StillRead uses Apple system services to open documents, display PDFs, render EPUB files, and provide on-device text-to-speech; your content is not sent to us.\n\nRemoving a book deletes its copied file and related reading data. Deleting StillRead removes its remaining local data, subject to your device backup settings.\n\nIf these practices change, this policy will be updated before the new version is released. Contact: yunxin@yunxinzc.com."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead es publicado por Shaanxi Yunxin Industry Co., Ltd. Funciona completamente en tu dispositivo y no recopila, rastrea, vende ni transmite datos personales. No requiere cuenta ni incluye publicidad o SDK de análisis.\n\nLos libros importados, el progreso, los marcadores, los subrayados, los ajustes y las estadísticas de lectura se guardan localmente. StillRead usa servicios del sistema de Apple para abrir documentos, mostrar PDF, representar EPUB y ofrecer texto a voz en el dispositivo; tu contenido no se nos envía.\n\nAl eliminar un libro se borran su copia y los datos de lectura relacionados. Al eliminar StillRead se borran los datos locales restantes, según la configuración de copia de seguridad del dispositivo.\n\nSi estas prácticas cambian, esta política se actualizará antes de publicar la nueva versión. Contacto: yunxin@yunxinzc.com."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead est publié par Shaanxi Yunxin Industry Co., Ltd. L’app fonctionne entièrement sur votre appareil et ne collecte, ne suit, ne vend ni ne transmet aucune donnée personnelle. Aucun compte n’est requis et l’app ne contient ni publicité ni SDK d’analyse.\n\nLes livres importés, la progression, les signets, les surlignages, les réglages et les statistiques de lecture sont stockés localement. StillRead utilise les services système Apple pour ouvrir les documents, afficher les PDF, restituer les EPUB et fournir la synthèse vocale sur l’appareil ; votre contenu ne nous est pas envoyé.\n\nLa suppression d’un livre efface sa copie et ses données de lecture. La suppression de StillRead efface ses autres données locales, sous réserve des réglages de sauvegarde de l’appareil.\n\nSi ces pratiques changent, cette politique sera mise à jour avant la sortie de la nouvelle version. Contact : yunxin@yunxinzc.com."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead को Shaanxi Yunxin Industry Co., Ltd. प्रकाशित करती है। यह पूरी तरह आपके डिवाइस पर काम करता है और व्यक्तिगत डेटा एकत्र, ट्रैक, बेचता या भेजता नहीं है। किसी खाते की आवश्यकता नहीं है और ऐप में विज्ञापन या एनालिटिक्स SDK नहीं हैं।\n\nआयात की गई किताबें, पढ़ने की प्रगति, बुकमार्क, हाइलाइट, सेटिंग्स और पढ़ने के आँकड़े स्थानीय रूप से सहेजे जाते हैं। StillRead दस्तावेज़ खोलने, PDF दिखाने, EPUB प्रस्तुत करने और डिवाइस पर टेक्स्ट-टू-स्पीच के लिए Apple सिस्टम सेवाओं का उपयोग करता है; आपकी सामग्री हमें नहीं भेजी जाती।\n\nकिताब हटाने पर उसकी कॉपी और संबंधित पढ़ने का डेटा मिट जाता है। StillRead हटाने पर शेष स्थानीय डेटा भी मिट जाता है, जो आपके डिवाइस की बैकअप सेटिंग्स के अधीन है।\n\nइन प्रथाओं में बदलाव होने पर नई संस्करण जारी होने से पहले यह नीति अपडेट की जाएगी। संपर्क: yunxin@yunxinzc.com।"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead diterbitkan oleh Shaanxi Yunxin Industry Co., Ltd. Aplikasi bekerja sepenuhnya di perangkat Anda dan tidak mengumpulkan, melacak, menjual, atau mengirimkan data pribadi. Akun tidak diperlukan, serta tidak ada iklan atau SDK analitik.\n\nBuku yang diimpor, progres membaca, penanda, sorotan, pengaturan, dan statistik membaca disimpan secara lokal. StillRead memakai layanan sistem Apple untuk membuka dokumen, menampilkan PDF, merender EPUB, dan menyediakan text-to-speech di perangkat; konten Anda tidak dikirim kepada kami.\n\nMenghapus buku akan menghapus salinan dan data baca terkait. Menghapus StillRead akan menghapus data lokal yang tersisa, sesuai pengaturan cadangan perangkat Anda.\n\nJika praktik ini berubah, kebijakan ini akan diperbarui sebelum versi baru dirilis. Kontak: yunxin@yunxinzc.com."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead è pubblicato da Shaanxi Yunxin Industry Co., Ltd. Funziona interamente sul dispositivo e non raccoglie, traccia, vende o trasmette dati personali. Non richiede un account e non contiene pubblicità o SDK di analisi.\n\nI libri importati, l’avanzamento, i segnalibri, le evidenziazioni, le impostazioni e le statistiche di lettura sono archiviati localmente. StillRead usa i servizi di sistema Apple per aprire documenti, mostrare PDF, visualizzare EPUB e fornire la sintesi vocale sul dispositivo; i contenuti non ci vengono inviati.\n\nRimuovendo un libro si eliminano la copia e i relativi dati di lettura. Eliminando StillRead si rimuovono i dati locali rimanenti, in base alle impostazioni di backup del dispositivo.\n\nSe queste pratiche cambieranno, l’informativa verrà aggiornata prima del rilascio della nuova versione. Contatto: yunxin@yunxinzc.com."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillReadはShaanxi Yunxin Industry Co., Ltd.が提供します。すべての処理はデバイス上で行われ、個人データの収集、追跡、販売、送信は行いません。アカウントは不要で、広告や分析SDKも含まれていません。\n\n読み込んだ本、読書進捗、しおり、ハイライト、設定、読書統計はローカルに保存されます。StillReadは、書類の読み込み、PDF表示、EPUB描画、デバイス上の読み上げにAppleのシステムサービスを使用しますが、コンテンツを当社へ送信しません。\n\n本を削除すると、そのコピーと関連する読書データが削除されます。StillReadを削除すると、デバイスのバックアップ設定に従い、残りのローカルデータも削除されます。\n\nこれらの取り扱いを変更する場合は、新しいバージョンの公開前に本ポリシーを更新します。連絡先：yunxin@yunxinzc.com。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead는 Shaanxi Yunxin Industry Co., Ltd.가 제공합니다. 모든 기능은 기기에서 작동하며 개인정보를 수집, 추적, 판매 또는 전송하지 않습니다. 계정이 필요 없고 광고나 분석 SDK도 포함하지 않습니다.\n\n가져온 책, 읽기 진행률, 책갈피, 하이라이트, 설정 및 읽기 통계는 로컬에 저장됩니다. StillRead는 문서 열기, PDF 표시, EPUB 렌더링 및 기기 내 텍스트 읽어주기에 Apple 시스템 서비스를 사용하며 콘텐츠를 당사에 보내지 않습니다.\n\n책을 삭제하면 복사된 파일과 관련 읽기 데이터가 삭제됩니다. StillRead를 삭제하면 기기 백업 설정에 따라 남은 로컬 데이터도 삭제됩니다.\n\n이러한 방침이 변경되면 새 버전 출시 전에 본 정책을 업데이트합니다. 문의: yunxin@yunxinzc.com."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O StillRead é publicado pela Shaanxi Yunxin Industry Co., Ltd. Ele funciona inteiramente no dispositivo e não coleta, rastreia, vende nem transmite dados pessoais. Não exige conta e não contém publicidade ou SDKs de análise.\n\nLivros importados, progresso, marcadores, destaques, ajustes e estatísticas de leitura são armazenados localmente. O StillRead usa serviços do sistema Apple para abrir documentos, exibir PDFs, renderizar EPUBs e fornecer texto para fala no dispositivo; seu conteúdo não é enviado para nós.\n\nRemover um livro exclui sua cópia e os dados de leitura relacionados. Excluir o StillRead remove os dados locais restantes, conforme os ajustes de backup do dispositivo.\n\nSe essas práticas mudarem, esta política será atualizada antes do lançamento da nova versão. Contato: yunxin@yunxinzc.com."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead выпускается компанией Shaanxi Yunxin Industry Co., Ltd. Приложение полностью работает на устройстве и не собирает, не отслеживает, не продаёт и не передаёт персональные данные. Аккаунт не требуется; рекламы и SDK аналитики нет.\n\nИмпортированные книги, прогресс, закладки, выделения, настройки и статистика чтения хранятся локально. StillRead использует системные службы Apple для открытия документов, показа PDF, отображения EPUB и озвучивания на устройстве; ваши материалы нам не отправляются.\n\nПри удалении книги удаляются её копия и связанные данные чтения. При удалении StillRead удаляются остальные локальные данные с учётом настроек резервного копирования устройства.\n\nЕсли эти правила изменятся, политика будет обновлена до выпуска новой версии. Контакт: yunxin@yunxinzc.com."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead เผยแพร่โดย Shaanxi Yunxin Industry Co., Ltd. แอปทำงานทั้งหมดบนอุปกรณ์และไม่เก็บ ติดตาม ขาย หรือส่งข้อมูลส่วนบุคคล ไม่ต้องมีบัญชี และไม่มีโฆษณาหรือ SDK วิเคราะห์ข้อมูล\n\nหนังสือที่นำเข้า ความคืบหน้า ที่คั่นหน้า ไฮไลต์ การตั้งค่า และสถิติการอ่านจะเก็บไว้ในเครื่อง StillRead ใช้บริการระบบของ Apple เพื่อเปิดเอกสาร แสดง PDF เรนเดอร์ EPUB และอ่านข้อความบนอุปกรณ์ โดยไม่ส่งเนื้อหาของคุณให้เรา\n\nการลบหนังสือจะลบสำเนาและข้อมูลการอ่านที่เกี่ยวข้อง การลบ StillRead จะลบข้อมูลในเครื่องที่เหลือ โดยขึ้นอยู่กับการตั้งค่าการสำรองข้อมูลของอุปกรณ์\n\nหากแนวปฏิบัตินี้เปลี่ยนแปลง นโยบายจะได้รับการปรับปรุงก่อนเผยแพร่เวอร์ชันใหม่ ติดต่อ: yunxin@yunxinzc.com"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead, Shaanxi Yunxin Industry Co., Ltd. tarafından yayımlanır. Uygulama tamamen cihazınızda çalışır; kişisel verileri toplamaz, izlemez, satmaz veya iletmez. Hesap gerekmez; reklam veya analiz SDK’sı içermez.\n\nİçe aktarılan kitaplar, okuma ilerlemesi, yer imleri, vurgular, ayarlar ve okuma istatistikleri yerel olarak saklanır. StillRead belgeleri açmak, PDF görüntülemek, EPUB işlemek ve cihazda metni seslendirmek için Apple sistem hizmetlerini kullanır; içeriğiniz bize gönderilmez.\n\nBir kitabı kaldırmak, kopyasını ve ilgili okuma verilerini siler. StillRead’i silmek, cihazınızın yedekleme ayarlarına bağlı olarak kalan yerel verileri kaldırır.\n\nBu uygulamalar değişirse politika yeni sürüm yayımlanmadan önce güncellenir. İletişim: yunxin@yunxinzc.com."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead do Shaanxi Yunxin Industry Co., Ltd. phát hành. Ứng dụng hoạt động hoàn toàn trên thiết bị và không thu thập, theo dõi, bán hoặc truyền dữ liệu cá nhân. Không cần tài khoản và ứng dụng không chứa quảng cáo hay SDK phân tích.\n\nSách đã nhập, tiến độ đọc, dấu trang, phần tô sáng, cài đặt và thống kê đọc được lưu cục bộ. StillRead dùng dịch vụ hệ thống của Apple để mở tài liệu, hiển thị PDF, kết xuất EPUB và đọc văn bản trên thiết bị; nội dung của bạn không được gửi cho chúng tôi.\n\nXóa một cuốn sách sẽ xóa bản sao và dữ liệu đọc liên quan. Xóa StillRead sẽ xóa dữ liệu cục bộ còn lại, tùy theo cài đặt sao lưu của thiết bị.\n\nNếu các cách xử lý này thay đổi, chính sách sẽ được cập nhật trước khi phát hành phiên bản mới. Liên hệ: yunxin@yunxinzc.com."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead 由陕西云鑫实业有限公司发布。App 完全在你的设备上运行，不收集、跟踪、出售或传输个人数据；无需注册账号，也不包含广告或分析 SDK。\n\n导入的书籍、阅读进度、书签、划线、阅读设置和阅读统计均保存在本设备。StillRead 使用 Apple 系统服务打开文档、显示 PDF、渲染 EPUB 及提供设备端朗读，不会把你的内容发送给我们。\n\n移除书籍会删除 App 内的文件副本及相关阅读数据。删除 StillRead 会移除其余本地数据，但仍受设备备份设置影响。\n\n如果上述做法发生变化，我们会在新版本发布前更新本政策。联系方式：yunxin@yunxinzc.com。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead 由陝西雲鑫實業有限公司發佈。App 完全在你的裝置上運作，不會收集、追蹤、出售或傳輸個人資料；無需註冊帳號，也不包含廣告或分析 SDK。\n\n匯入的書籍、閱讀進度、書籤、劃線、閱讀設定和閱讀統計均儲存在本裝置。StillRead 使用 Apple 系統服務開啟文件、顯示 PDF、呈現 EPUB 及提供裝置端朗讀，不會將你的內容傳送給我們。\n\n移除書籍會刪除 App 內的檔案副本及相關閱讀資料。刪除 StillRead 會移除其餘本機資料，但仍受裝置備份設定影響。\n\n如上述做法有變更，我們會在新版本發佈前更新本政策。聯絡方式：yunxin@yunxinzc.com。"
-          }
-        }
-      }
-    },
-    "terms.fullText" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "باستخدام StillRead، فإنك توافق على هذه الشروط. يمنحك StillRead ترخيصًا شخصيًا غير قابل للتحويل لاستخدام التطبيق على أجهزة Apple المرتبطة بحسابك، وفقًا لقواعد Apple.\n\nتحتفظ بملكية الكتب والمستندات التي تستوردها، وتتحمل مسؤولية امتلاك حق استخدامها. لا يجوز إساءة استخدام التطبيق أو تعطيله أو توزيع محتوى غير قانوني من خلاله أو إجراء هندسة عكسية له إلا حيث يسمح القانون المعمول به.\n\nStillRead قارئ يعمل دون اتصال. قد يختلف توافق الملفات لأن مستندات EPUB وPDF وTXT قد تستخدم هياكل أو خطوطًا أو ترميزات مختلفة. يُقدّم التطبيق كما هو متاح دون ضمان عرض كل مستند بصورة مثالية. وفي الحدود التي يسمح بها القانون، لا يتحمل الناشر مسؤولية الخسائر غير المباشرة أو التبعية.\n\nقد تُحدّث هذه الشروط مع الإصدارات المستقبلية. استمرار استخدام إصدار جديد يعني قبول شروطه الحالية. للتواصل: yunxin@yunxinzc.com."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit der Nutzung von StillRead stimmst du diesen Bedingungen zu. StillRead gewährt dir eine persönliche, nicht übertragbare Lizenz zur Nutzung der App auf Apple-Geräten, die mit deinem Account verknüpft sind, vorbehaltlich der Apple-Regeln.\n\nDu behältst das Eigentum an importierten Büchern und Dokumenten und bist dafür verantwortlich, zu deren Nutzung berechtigt zu sein. Du darfst die App nicht missbrauchen, stören, rechtswidrige Inhalte darüber verbreiten oder sie zurückentwickeln, außer soweit geltendes Recht dies erlaubt.\n\nStillRead ist ein Offline-Reader. Die Dateikompatibilität kann variieren, da EPUB-, PDF- und TXT-Dokumente unterschiedliche Strukturen, Schriften oder Codierungen verwenden können. Die App wird wie verfügbar bereitgestellt, ohne Garantie, dass jedes Dokument perfekt dargestellt wird. Soweit gesetzlich zulässig, haftet der Herausgeber nicht für indirekte Schäden oder Folgeschäden.\n\nDiese Bedingungen können mit zukünftigen Versionen aktualisiert werden. Die weitere Nutzung einer neuen Version gilt als Zustimmung zu den jeweils aktuellen Bedingungen. Kontakt: yunxin@yunxinzc.com."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "By using StillRead, you agree to these terms. StillRead grants you a personal, non-transferable license to use the app on Apple devices associated with your account, subject to Apple's rules.\n\nYou keep ownership of books and documents you import and are responsible for having the right to use them. You may not misuse the app, disrupt it, distribute unlawful content through it, or reverse engineer it except where applicable law permits.\n\nStillRead is an offline reader. File compatibility can vary because EPUB, PDF, and TXT documents may use different structures, fonts, or encodings. The app is provided as available without a guarantee that every document will render perfectly. To the extent allowed by law, the publisher is not liable for indirect or consequential loss.\n\nThese terms may be updated with future versions. Continuing to use a new version means accepting its current terms. Contact: yunxin@yunxinzc.com."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al usar StillRead aceptas estas condiciones. StillRead te concede una licencia personal e intransferible para usar la app en dispositivos Apple asociados a tu cuenta, sujeta a las normas de Apple.\n\nConservas la propiedad de los libros y documentos que importes y eres responsable de tener derecho a utilizarlos. No puedes hacer un uso indebido de la app, interrumpirla, distribuir contenido ilegal mediante ella ni aplicar ingeniería inversa, salvo cuando la ley aplicable lo permita.\n\nStillRead es un lector sin conexión. La compatibilidad puede variar porque los documentos EPUB, PDF y TXT pueden usar estructuras, fuentes o codificaciones distintas. La app se proporciona según disponibilidad, sin garantizar que todos los documentos se muestren perfectamente. En la medida permitida por la ley, el editor no responde por pérdidas indirectas o consecuentes.\n\nEstas condiciones pueden actualizarse en versiones futuras. Seguir usando una nueva versión implica aceptar sus condiciones vigentes. Contacto: yunxin@yunxinzc.com."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En utilisant StillRead, vous acceptez ces conditions. StillRead vous accorde une licence personnelle et non transférable pour utiliser l’app sur les appareils Apple associés à votre compte, sous réserve des règles d’Apple.\n\nVous restez propriétaire des livres et documents importés et devez disposer du droit de les utiliser. Vous ne devez pas détourner l’app de son usage, la perturber, y distribuer du contenu illégal ni procéder à une ingénierie inverse, sauf si la loi applicable l’autorise.\n\nStillRead est un lecteur hors ligne. La compatibilité peut varier, car les documents EPUB, PDF et TXT peuvent utiliser des structures, polices ou encodages différents. L’app est fournie selon sa disponibilité, sans garantie que chaque document sera rendu parfaitement. Dans les limites autorisées par la loi, l’éditeur n’est pas responsable des pertes indirectes ou consécutives.\n\nCes conditions peuvent être mises à jour avec de futures versions. Continuer à utiliser une nouvelle version signifie accepter ses conditions en vigueur. Contact : yunxin@yunxinzc.com."
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead का उपयोग करके आप इन शर्तों से सहमत होते हैं। StillRead आपको Apple के नियमों के अधीन, आपके खाते से जुड़े Apple डिवाइस पर ऐप उपयोग करने का व्यक्तिगत और गैर-हस्तांतरणीय लाइसेंस देता है।\n\nआप आयात की गई किताबों और दस्तावेज़ों का स्वामित्व बनाए रखते हैं और उनका उपयोग करने का अधिकार होना आपकी जिम्मेदारी है। लागू कानून की अनुमति के अलावा आप ऐप का दुरुपयोग, बाधित, इसके माध्यम से गैरकानूनी सामग्री वितरित या रिवर्स इंजीनियर नहीं कर सकते।\n\nStillRead एक ऑफ़लाइन रीडर है। EPUB, PDF और TXT दस्तावेज़ों की संरचना, फ़ॉन्ट या एन्कोडिंग अलग होने से फ़ाइल संगतता बदल सकती है। ऐप उपलब्ध रूप में दिया जाता है और हर दस्तावेज़ के पूर्ण रूप से सही दिखने की गारंटी नहीं है। कानून द्वारा अनुमत सीमा तक प्रकाशक अप्रत्यक्ष या परिणामी नुकसान के लिए उत्तरदायी नहीं है।\n\nभविष्य के संस्करणों के साथ ये शर्तें अपडेट हो सकती हैं। नए संस्करण का उपयोग जारी रखना उसकी वर्तमान शर्तें स्वीकार करना है। संपर्क: yunxin@yunxinzc.com।"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dengan menggunakan StillRead, Anda menyetujui ketentuan ini. StillRead memberi Anda lisensi pribadi yang tidak dapat dialihkan untuk memakai aplikasi di perangkat Apple yang terkait dengan akun Anda, sesuai aturan Apple.\n\nAnda tetap memiliki buku dan dokumen yang diimpor serta bertanggung jawab untuk memiliki hak menggunakannya. Anda tidak boleh menyalahgunakan atau mengganggu aplikasi, mendistribusikan konten melanggar hukum melaluinya, atau merekayasa balik kecuali diizinkan hukum yang berlaku.\n\nStillRead adalah pembaca luring. Kompatibilitas dapat berbeda karena dokumen EPUB, PDF, dan TXT dapat memakai struktur, font, atau pengodean yang berbeda. Aplikasi disediakan sebagaimana tersedia tanpa jaminan setiap dokumen akan tampil sempurna. Sejauh diizinkan hukum, penerbit tidak bertanggung jawab atas kerugian tidak langsung atau konsekuensial.\n\nKetentuan ini dapat diperbarui dalam versi mendatang. Melanjutkan penggunaan versi baru berarti menerima ketentuannya saat ini. Kontak: yunxin@yunxinzc.com."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utilizzando StillRead accetti questi termini. StillRead ti concede una licenza personale e non trasferibile per usare l’app sui dispositivi Apple associati al tuo account, nel rispetto delle regole Apple.\n\nMantieni la proprietà dei libri e documenti importati e sei responsabile di avere il diritto di utilizzarli. Non puoi usare impropriamente o compromettere l’app, distribuire contenuti illegali tramite essa o eseguire reverse engineering, salvo quanto consentito dalla legge applicabile.\n\nStillRead è un lettore offline. La compatibilità può variare perché i documenti EPUB, PDF e TXT possono usare strutture, caratteri o codifiche diverse. L’app è fornita come disponibile, senza garanzia che ogni documento venga visualizzato perfettamente. Nei limiti consentiti dalla legge, l’editore non risponde di perdite indirette o consequenziali.\n\nQuesti termini possono essere aggiornati nelle versioni future. Continuare a usare una nuova versione significa accettarne i termini correnti. Contatto: yunxin@yunxinzc.com."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillReadを使用することで、本規約に同意したものとみなされます。StillReadは、Appleの規則に従い、アカウントに関連付けられたApple製デバイスで本Appを使用するための個人的かつ譲渡不能なライセンスを付与します。\n\n読み込んだ本や書類の所有権は利用者にあり、それらを使用する権利を有する責任も利用者が負います。適用法で認められる場合を除き、Appの悪用や妨害、違法コンテンツの配布、リバースエンジニアリングは禁止されます。\n\nStillReadはオフラインリーダーです。EPUB、PDF、TXTは構造、フォント、文字コードが異なるため、互換性には差があります。本Appは利用可能な状態で提供され、すべての書類が完全に表示されることを保証しません。法律で認められる範囲で、発行者は間接損害または結果的損害について責任を負いません。\n\n本規約は将来のバージョンで更新される場合があります。新しいバージョンを継続して使用すると、その時点の規約に同意したものとみなされます。連絡先：yunxin@yunxinzc.com。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead를 사용하면 본 약관에 동의하는 것입니다. StillRead는 Apple 규칙에 따라 계정과 연결된 Apple 기기에서 앱을 사용할 수 있는 개인적이고 양도 불가능한 라이선스를 부여합니다.\n\n가져온 책과 문서의 소유권은 사용자에게 있으며 이를 사용할 권리를 확보할 책임도 사용자에게 있습니다. 관련 법률이 허용하는 경우를 제외하고 앱을 오용 또는 방해하거나 불법 콘텐츠를 배포하거나 리버스 엔지니어링할 수 없습니다.\n\nStillRead는 오프라인 리더입니다. EPUB, PDF 및 TXT 문서는 구조, 글꼴 또는 인코딩이 다를 수 있어 파일 호환성이 달라질 수 있습니다. 앱은 이용 가능한 상태로 제공되며 모든 문서가 완벽하게 표시된다는 보장은 없습니다. 법률이 허용하는 범위에서 게시자는 간접적 또는 결과적 손실에 책임지지 않습니다.\n\n본 약관은 향후 버전에서 변경될 수 있습니다. 새 버전을 계속 사용하면 당시 약관에 동의하는 것으로 봅니다. 문의: yunxin@yunxinzc.com."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ao usar o StillRead, você concorda com estes termos. O StillRead concede uma licença pessoal e intransferível para usar o app em dispositivos Apple associados à sua conta, sujeita às regras da Apple.\n\nVocê mantém a propriedade dos livros e documentos importados e é responsável por ter o direito de usá-los. Você não pode usar o app indevidamente, interrompê-lo, distribuir conteúdo ilegal por meio dele nem fazer engenharia reversa, salvo quando permitido pela lei aplicável.\n\nO StillRead é um leitor offline. A compatibilidade pode variar porque documentos EPUB, PDF e TXT podem usar estruturas, fontes ou codificações diferentes. O app é fornecido conforme disponível, sem garantia de que todos os documentos serão exibidos perfeitamente. Até o limite permitido por lei, a publicadora não se responsabiliza por perdas indiretas ou consequentes.\n\nEstes termos podem ser atualizados em versões futuras. Continuar usando uma nova versão significa aceitar os termos vigentes. Contato: yunxin@yunxinzc.com."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Используя StillRead, вы соглашаетесь с этими условиями. StillRead предоставляет вам личную непередаваемую лицензию на использование приложения на устройствах Apple, связанных с вашим аккаунтом, с соблюдением правил Apple.\n\nВы сохраняете права на импортированные книги и документы и отвечаете за наличие права на их использование. Запрещено использовать приложение ненадлежащим образом, нарушать его работу, распространять через него незаконные материалы или выполнять обратную разработку, кроме случаев, разрешённых законом.\n\nStillRead — офлайн-читалка. Совместимость может различаться, поскольку EPUB, PDF и TXT используют разные структуры, шрифты и кодировки. Приложение предоставляется в доступном виде без гарантии идеального отображения каждого документа. В пределах, разрешённых законом, издатель не отвечает за косвенные или последующие убытки.\n\nЭти условия могут обновляться в будущих версиях. Продолжая использовать новую версию, вы принимаете действующие условия. Контакт: yunxin@yunxinzc.com."
-          }
-        },
-        "th" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "เมื่อใช้ StillRead คุณยอมรับข้อกำหนดเหล่านี้ StillRead ให้สิทธิ์ส่วนบุคคลที่โอนไม่ได้ในการใช้แอปบนอุปกรณ์ Apple ที่เชื่อมโยงกับบัญชีของคุณ ภายใต้กฎของ Apple\n\nคุณยังคงเป็นเจ้าของหนังสือและเอกสารที่นำเข้า และมีหน้าที่ต้องมีสิทธิ์ใช้งาน ห้ามใช้แอปในทางที่ผิด รบกวนการทำงาน แจกจ่ายเนื้อหาที่ผิดกฎหมายผ่านแอป หรือทำวิศวกรรมย้อนกลับ เว้นแต่กฎหมายอนุญาต\n\nStillRead เป็นโปรแกรมอ่านแบบออฟไลน์ ความเข้ากันได้ของไฟล์อาจแตกต่างกัน เพราะเอกสาร EPUB, PDF และ TXT อาจใช้โครงสร้าง แบบอักษร หรือการเข้ารหัสต่างกัน แอปให้บริการตามสภาพที่มีอยู่โดยไม่รับประกันว่าเอกสารทุกไฟล์จะแสดงผลสมบูรณ์ ภายในขอบเขตที่กฎหมายอนุญาต ผู้เผยแพร่ไม่รับผิดชอบต่อความเสียหายทางอ้อมหรือที่เป็นผลสืบเนื่อง\n\nข้อกำหนดนี้อาจอัปเดตในเวอร์ชันอนาคต การใช้เวอร์ชันใหม่ต่อถือว่ายอมรับข้อกำหนดปัจจุบัน ติดต่อ: yunxin@yunxinzc.com"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "StillRead’i kullanarak bu koşulları kabul edersiniz. StillRead, Apple kurallarına tabi olarak, hesabınızla ilişkili Apple cihazlarında uygulamayı kullanmanız için kişisel ve devredilemez bir lisans verir.\n\nİçe aktardığınız kitap ve belgelerin mülkiyeti sizde kalır ve bunları kullanma hakkına sahip olmaktan siz sorumlusunuz. Yürürlükteki yasaların izin verdiği durumlar dışında uygulamayı kötüye kullanamaz, çalışmasını bozamaz, yasa dışı içerik dağıtamaz veya tersine mühendislik yapamazsınız.\n\nStillRead çevrimdışı bir okuyucudur. EPUB, PDF ve TXT belgeleri farklı yapılar, yazı tipleri veya kodlamalar kullanabileceğinden dosya uyumluluğu değişebilir. Uygulama mevcut haliyle sunulur ve her belgenin kusursuz görüntüleneceği garanti edilmez. Yasaların izin verdiği ölçüde yayıncı dolaylı veya sonuç olarak doğan kayıplardan sorumlu değildir.\n\nBu koşullar gelecekteki sürümlerde güncellenebilir. Yeni bir sürümü kullanmaya devam etmek, güncel koşulları kabul ettiğiniz anlamına gelir. İletişim: yunxin@yunxinzc.com."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khi sử dụng StillRead, bạn đồng ý với các điều khoản này. StillRead cấp cho bạn giấy phép cá nhân, không thể chuyển nhượng để dùng ứng dụng trên các thiết bị Apple liên kết với tài khoản của bạn, theo quy tắc của Apple.\n\nBạn giữ quyền sở hữu sách và tài liệu đã nhập và chịu trách nhiệm có quyền sử dụng chúng. Bạn không được lạm dụng hoặc làm gián đoạn ứng dụng, phân phối nội dung trái pháp luật qua ứng dụng hoặc dịch ngược, trừ khi pháp luật cho phép.\n\nStillRead là trình đọc ngoại tuyến. Khả năng tương thích có thể khác nhau vì tài liệu EPUB, PDF và TXT có thể dùng cấu trúc, phông chữ hoặc bảng mã khác nhau. Ứng dụng được cung cấp theo hiện trạng mà không bảo đảm mọi tài liệu đều hiển thị hoàn hảo. Trong phạm vi pháp luật cho phép, nhà phát hành không chịu trách nhiệm cho tổn thất gián tiếp hoặc hệ quả.\n\nCác điều khoản này có thể được cập nhật trong các phiên bản sau. Tiếp tục dùng phiên bản mới đồng nghĩa chấp nhận điều khoản hiện hành. Liên hệ: yunxin@yunxinzc.com."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 StillRead 即表示你同意本协议。StillRead 授予你一项个人、不可转让的许可，可在与你账号关联的 Apple 设备上使用本 App，并须遵守 Apple 的相关规则。\n\n你保留对导入书籍和文档的所有权，并有责任确保自己拥有合法使用权。除适用法律允许外，不得滥用或干扰 App、通过 App 传播违法内容，或进行逆向工程。\n\nStillRead 是离线阅读器。EPUB、PDF 和 TXT 文档可能采用不同结构、字体或编码，因此兼容性会有差异。App 按现状提供，不保证每份文档都能完美显示。在法律允许的范围内，发布者不对间接或后果性损失承担责任。\n\n本协议可能随未来版本更新。继续使用新版本即表示接受当时有效的协议。联系方式：yunxin@yunxinzc.com。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 StillRead 即表示你同意本協議。StillRead 授予你一項個人、不可轉讓的授權，可在與你帳號關聯的 Apple 裝置上使用本 App，並須遵守 Apple 的相關規則。\n\n你保留對匯入書籍和文件的所有權，並有責任確保自己擁有合法使用權。除適用法律允許外，不得濫用或干擾 App、透過 App 傳播違法內容，或進行逆向工程。\n\nStillRead 是離線閱讀器。EPUB、PDF 和 TXT 文件可能採用不同結構、字體或編碼，因此相容性會有差異。App 按現狀提供，不保證每份文件都能完美顯示。在法律允許的範圍內，發佈者不對間接或後果性損失承擔責任。\n\n本協議可能隨未來版本更新。繼續使用新版本即表示接受當時有效的協議。聯絡方式：yunxin@yunxinzc.com。"
           }
         }
       }

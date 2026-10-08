@@ -8,6 +8,9 @@ settings:
   base:
     DEVELOPMENT_TEAM: GQ88TJ8DVY
     CODE_SIGN_STYLE: Automatic
+    # 代码使用 String(localized:) / NSLocalizedString，不使用字符串目录生成的 Swift 符号。
+    # 开启后 %.1fx 和 %.2fx 会归一化成同名符号并触发 Xcode 冲突。
+    STRING_CATALOG_GENERATE_SYMBOLS: NO
 
 targets:
   Reader:
