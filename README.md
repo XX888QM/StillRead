@@ -34,7 +34,7 @@ App 显示名「StillRead」在所有语言下保持一致，Bundle ID 为 `com.
 
 **阅读**：记住读到哪（章 + 章内位置 / PDF 页码）· 目录跳转 · 点屏幕中间显隐工具栏、点左右边缘翻章
 
-**排版设置**：字号 80%~200% · 行距 · 页边距 · 四种字体 · 四种背景（白、米黄、护眼绿、夜间）· iPad 上正文自动限宽居中
+**排版设置**：字号 80%~200% · 行距 · 页边距 · 四种字体 · 四种背景（白、米黄、护眼绿、夜间）· iPad 上正文自动限宽居中 · iPhone Duo 折叠/展开、转屏后正文按新宽度重排并保持阅读位置
 
 **划线高亮**：选中正文文字，屏幕下方浮出「划线」按钮，点一下就标上（黄/绿/蓝/粉四色）。点已有划线能改色或删除。仅 EPUB / TXT。
 
@@ -56,6 +56,7 @@ PDF 只做书签 + 目录 + 进度（不做划线/朗读/搜索/时长：扫描�
 
 - 加了新的 `.swift` 文件：项目根目录跑 `xcodegen generate` 重建工程
 - 改了解析相关的（`Zip.swift`、`Epub.swift`、`TextBook.swift`）：跑 `./Tests/run-check.sh` 自检（13 项断言）
+- 改了阅读定位：跑 `swiftc Reader/ReadingPosition.swift Tests/ReadingPositionCheck.swift -o /tmp/reader-position-check && /tmp/reader-position-check`（macOS WKWebView，14 项回归）；内外屏与旋转仍需在 iPhone Duo 模拟器实际操作验收。
 - 加了新界面文案：必须给 17 种语言都补上翻译，占位符（%d %@）个数要跟英文原文一致，不然那门语言下会崩
 
 ## 两个容易踩的坑（改代码时注意）

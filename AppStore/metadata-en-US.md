@@ -1,4 +1,4 @@
-# StillRead 1.0 — App Store Metadata
+# StillRead 1.0.1 — App Store Metadata
 
 ## Product
 
@@ -7,16 +7,16 @@
 - Primary category: `Books`
 - Secondary category: `Utilities`
 - Bundle ID: `com.yunxin.stillread`
-- Version: `1.0`
-- Build: `2`
-- Business model: Paid app, one-time purchase
+- Version: `1.0.1`
+- Build: `5`
+- Business model: Free app
 - Base storefront: United States
-- Intended U.S. price: `$0.99`
+- U.S. price: Free
 - Availability: All selected storefronts except Mainland China
 
 ## Promotional Text
 
-One-time purchase. No subscriptions, ads, accounts, or tracking. Your books stay on your device.
+Free to download. No subscriptions, ads, accounts, or tracking. Your books stay on your device.
 
 ## Description
 
@@ -43,7 +43,11 @@ outline when the file provides one. Highlights, in-book search, read aloud,
 auto-scroll, and typography controls apply to reflowable text (EPUB and TXT),
 because fixed-layout PDF pages have no adjustable text layer.
 
-Pay once. Read forever.
+Free to download. Read privately.
+
+## What's New
+
+StillRead is now free to download. Improved iPhone Duo layouts and reading-position continuity when folding, unfolding, or rotating. Scrolling and navigation now take priority over pending position restoration.
 
 ## Keywords
 
@@ -57,7 +61,7 @@ ebook,reader,epub,pdf,txt,offline,private,books,read aloud,highlights
 
 ## App Review Notes
 
-StillRead is a completely offline document reader. It has no account, login, backend, advertising, analytics, or in-app purchases. The app itself is sold as a one-time paid download.
+StillRead is a completely offline document reader. It has no account, login, backend, advertising, analytics, or in-app purchases. The app is free to download.
 
 To test: open the app, tap the plus button, and import the attached TXT sample or any EPUB, PDF, or TXT file from Files. EPUB and TXT support highlights, search, read aloud, themes, and auto-scroll. PDF supports reading progress, bookmarks, and document outlines when present.
 

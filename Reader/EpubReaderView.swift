@@ -646,10 +646,21 @@ private struct ChapterWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.suppressesIncrementalRendering = false
+        // 章节 XHTML 基本不带 viewport，WebView 会按 980px 排版再整体缩小：字偏小、
+        // 点划线的坐标对不上，iPhone Duo 展开/转屏时也只是放大而不重排。强制按屏宽排版
+        config.userContentController.addUserScript(
+            WKUserScript(source: """
+                var m = document.querySelector('meta[name="viewport"]') || document.createElementNS('http://www.w3.org/1999/xhtml', 'meta'); m.name = 'viewport';
+                m.content = 'width=device-width, initial-scale=1';
+                (document.head || document.documentElement).appendChild(m);
+                """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         config.userContentController.addUserScript(
             WKUserScript(source: highlightUserScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        config.userContentController.addUserScript(
+            WKUserScript(source: readingPositionUserScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         // 隔一层弱引用：userContentController 会强引用 handler，直接给 Coordinator 就锁死不释放了
         config.userContentController.add(WeakMessageHandler(context.coordinator), name: "reader")
+        config.userContentController.add(WeakMessageHandler(context.coordinator), contentWorld: .defaultClient, name: "position")
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -672,6 +683,7 @@ private struct ChapterWebView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {
         context.coordinator.parent = self
         if context.coordinator.loadedURL != fileURL {
+            context.coordinator.cancelScrollRestoration()
             context.coordinator.loadedURL = fileURL
             context.coordinator.didRestore = false
             context.coordinator.pageReady = false
@@ -705,7 +717,9 @@ private struct ChapterWebView: UIViewRepresentable {
 
     /// message handler 挂在 config 上，webview 拆了要跟着摘掉
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        coordinator.cancelScrollRestoration()
         web.configuration.userContentController.removeScriptMessageHandler(forName: "reader")
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "position", contentWorld: .defaultClient)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -723,6 +737,8 @@ private struct ChapterWebView: UIViewRepresentable {
         var lastCommitSignal = 0
         var lastAutoScrollTick = 0
         var lastSearchJump: SearchJump?
+        /// 用户滚动、主动跳转或离开页面后，取消尚未执行的定位重试。
+        var restoreGen = 0
 
         init(_ parent: ChapterWebView) { self.parent = parent }
 
@@ -734,6 +750,20 @@ private struct ChapterWebView: UIViewRepresentable {
         /// 屏幕上浮出一个「划线」按钮，选区由 JS 记着，点按钮不受清选区影响
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             guard let body = message.body as? [String: Any] else { return }
+            // EPUB scripts cannot impersonate the isolated reading-position bridge.
+            if message.name == "position" {
+                guard message.world == .defaultClient, message.frameInfo.isMainFrame else { return }
+                switch body["kind"] as? String {
+                case "reflow": didRestore = false
+                case "userScroll": restoreGen += 1; didRestore = true
+                case "positionRestored":
+                    guard pageReady, let ratio = body["ratio"] as? Double, ratio.isFinite else { return }
+                    didRestore = true
+                    parent.currentRatio = min(max(ratio, 0), 1)
+                default: break
+                }
+                return
+            }
             switch body["kind"] as? String {
             case "sel":
                 parent.onSelectionChanged(body["has"] as? Bool ?? false)
@@ -753,21 +783,24 @@ private struct ChapterWebView: UIViewRepresentable {
 
         /// 自动滚动一小步。1.0 倍 ≈ 每 50ms 挪 1.2pt，差不多是舒服的默读速度
         func autoScrollStep(_ multiplier: Double) {
-            guard let web, pageReady else { return }
+            guard let web, pageReady, didRestore else { return }
             let step = 1.2 * multiplier
-            web.evaluateJavaScript("window.scrollBy(0, \(step));")
+            web.evaluateJavaScript("if (!window.__readingPosition?.restoring) window.scrollBy(0, \(step));", in: nil, in: .defaultClient)
         }
 
         /// 跳到本章第 n 次出现该关键词的位置，并黄色闪一下让人看见命中在哪
         func findAndFlash(_ jump: SearchJump) {
             guard let web else { return }
+            cancelScrollRestoration()
+            let gen = restoreGen
             let q = jump.query.replacingOccurrences(of: "\\", with: "\\\\")
                               .replacingOccurrences(of: "'", with: "\\'")
             let js = "window.__hl && __hl.findNth('\(q)', \(jump.occurrence));"
             web.evaluateJavaScript(js)
             // 页面刚换章时排版没稳，隔一会儿再补一次
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-                self?.web?.evaluateJavaScript(js)
+                guard let self, self.restoreGen == gen else { return }
+                self.web?.evaluateJavaScript(js)
             }
         }
 
@@ -782,6 +815,8 @@ private struct ChapterWebView: UIViewRepresentable {
         /// 从标记列表跳过来的定位。跟恢复进度一个道理：排版要几帧才稳，隔一会儿再补一次
         func applyPendingScroll() {
             guard let web, pageReady, let target = parent.pendingScroll else { return }
+            cancelScrollRestoration()
+            let gen = restoreGen
             let js: String
             switch target {
             case .ratio(let r):
@@ -792,7 +827,8 @@ private struct ChapterWebView: UIViewRepresentable {
             DispatchQueue.main.async { self.parent.pendingScroll = nil }
             web.evaluateJavaScript(js)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.web?.evaluateJavaScript(js)
+                guard let self, self.restoreGen == gen else { return }
+                self.web?.evaluateJavaScript(js)
             }
         }
 
@@ -813,7 +849,18 @@ private struct ChapterWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             pageReady = true
             applyCSS()
-            restoreScroll(attempt: 0)
+            didRestore = false
+            let ratio = parent.restoreRatio.isFinite ? min(max(parent.restoreRatio, 0), 1) : 0
+            let gen = restoreGen
+            webView.evaluateJavaScript("window.__readingPosition.restoreInitial(\(ratio));", in: nil, in: .defaultClient) { [weak self] result in
+                guard let self, self.restoreGen == gen else { return }
+                if case .failure = result {
+                    self.didRestore = true
+                    let maxY = max(webView.scrollView.contentSize.height - webView.scrollView.bounds.height, 0)
+                    webView.scrollView.setContentOffset(CGPoint(x: 0, y: maxY * ratio), animated: false)
+                    self.parent.currentRatio = ratio
+                }
+            }
             extractParagraphs()
             appliedHighlights = nil     // 新页面上一个 mark 都没有，整套重新套
             syncHighlights()
@@ -853,25 +900,19 @@ private struct ChapterWebView: UIViewRepresentable {
         /// 朗读滚动跟随：找不到对应编号的元素就算了，不是致命错误，直接跳过
         func scrollToParagraph(_ index: Int) {
             guard let web else { return }
+            cancelScrollRestoration()
             let js = "var e=document.querySelector('[data-sp-idx=\"\(index)\"]');if(e){e.scrollIntoView({block:'center',behavior:'smooth'});}"
             web.evaluateJavaScript(js)
         }
 
-        /// WebView 排版要好几帧才稳，滚一次会被重排冲掉，所以隔一会儿再滚一次
-        private func restoreScroll(attempt: Int) {
-            let ratio = parent.restoreRatio
-            guard ratio > 0.001 else { didRestore = true; return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.15 : 0.35)) { [weak self] in
-                guard let self, let web = self.web else { return }
-                web.evaluateJavaScript(
-                    "window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * \(ratio));"
-                )
-                if attempt < 2 {
-                    self.restoreScroll(attempt: attempt + 1)
-                } else {
-                    self.didRestore = true
-                }
-            }
+        func cancelScrollRestoration() {
+            restoreGen += 1
+            didRestore = true
+            web?.evaluateJavaScript("window.__readingPosition?.cancel();", in: nil, in: .defaultClient)
+        }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            cancelScrollRestoration()
         }
 
         /// 章节内部链接就在本 WebView 打开，外链丢给系统浏览器
