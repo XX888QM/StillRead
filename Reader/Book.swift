@@ -21,6 +21,8 @@ final class Book {
     // 阅读进度
     var chapterIndex: Int = 0        // EPUB 读到第几章
     var scrollRatio: Double = 0      // 该章滚到哪（0~1）
+    /// EPUB 当前可见文字的章内字符偏移；-1 表示旧数据，回退到 scrollRatio。
+    var readingOffset: Int = -1
     var pdfPage: Int = 0             // PDF 读到第几页
     var totalUnits: Int = 1          // EPUB 章数 / PDF 页数
 

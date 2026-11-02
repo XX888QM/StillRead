@@ -18,6 +18,19 @@ enum ImportService {
     }
 
     static let supportedExtensions: Set<String> = ["epub", "pdf", "txt"]
+    private static let stagingRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("StillRead Import Choices", isDirectory: true)
+    private static let duplicateStaging = stagingRoot.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private static let inboxStateQueue = DispatchQueue(label: "com.yunxin.stillread.inbox-state")
+    private static let handledInboxKey = "stillread.handled-inbox-fingerprints"
+
+    /// Only UUID-named folders from prior app processes are eligible for cleanup.
+    static func cleanupOldImportSnapshots() {
+        guard let sessions = try? FileManager.default.contentsOfDirectory(at: stagingRoot, includingPropertiesForKeys: nil) else { return }
+        for session in sessions where session != duplicateStaging && UUID(uuidString: session.lastPathComponent) != nil {
+            try? FileManager.default.removeItem(at: session)
+        }
+    }
 
     /// 一本书导好之后的元信息。@Model 对象不能跨线程传，所以后台线程只产出这个纯数据，
     /// 由主线程照它建 Book 入库
@@ -27,6 +40,40 @@ enum ImportService {
         let author: String
         let ext: String
         let totalUnits: Int
+    }
+
+    /// SwiftData 入库失败时，撤销本次 prepare() 留下的 App 私有副本。
+    /// 只接收本服务刚生成的 draft，绝不根据外部文件名删除任何用户文件。
+    static func discardPrepared(_ draft: BookDraft) {
+        guard supportedExtensions.contains(draft.ext) else { return }
+        let fm = FileManager.default
+        let book = Paths.books.appendingPathComponent("\(draft.bookID).\(draft.ext)")
+        let cache = Paths.epubCache.appendingPathComponent(draft.bookID)
+        let cover = Paths.covers.appendingPathComponent("\(draft.bookID).png")
+        try? fm.removeItem(at: book)
+        try? fm.removeItem(at: cache)
+        try? fm.removeItem(at: cover)
+    }
+
+    /// 需要用户决定是否保留两份同内容书籍时，先放在 App 自己的临时目录，绝不碰原文件。
+    static func stageDuplicate(from source: URL) throws -> (url: URL, digest: String) {
+        let staging = duplicateStaging
+        let folder = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent(source.lastPathComponent)
+        do {
+            return (destination, try ContentFingerprint.copySnapshot(of: source, to: destination))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+    }
+
+    static func discardStagedDuplicate(_ url: URL) {
+        let folder = url.standardizedFileURL.deletingLastPathComponent()
+        guard folder.deletingLastPathComponent() == duplicateStaging.standardizedFileURL,
+              UUID(uuidString: folder.lastPathComponent) != nil else { return }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     /// 导一本书：拷进沙盒 + 解包 + 读元信息 + 存封面。**重活都在这儿，调用方要放后台线程**
@@ -86,35 +133,31 @@ enum ImportService {
     /// 扫 Documents 根目录：电脑用「访达 - 文件共享」拖进来的书会落在这儿。
     /// 其他 App 交来的 URL 由 onOpenURL 直接处理，避免丢失安全作用域权限。
     /// **重活，调用方要放后台线程**
-    static func scanInbox() -> (added: [BookDraft], failures: [String]) {
+    static func inboxURLs(existingBookIDs: Set<String>) -> [URL] {
         Paths.ensure()
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(at: Paths.documents,
                                                   includingPropertiesForKeys: nil)) ?? []
-        var added: [BookDraft] = []
-        var failures: [String] = []
-        for url in items {
-            let ext = url.pathExtension.lowercased()
-            guard supportedExtensions.contains(ext) else { continue }
-            do {
-                added.append(try prepare(from: url))
-                try? fm.removeItem(at: url)
-            } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-            }
+        let handled = inboxStateQueue.sync { UserDefaults.standard.dictionary(forKey: handledInboxKey) as? [String: [String: String]] ?? [:] }
+        return items.filter { url in
+            guard supportedExtensions.contains(url.pathExtension.lowercased()) else { return false }
+            guard let previous = handled[url.lastPathComponent], let id = previous["bookID"],
+                  existingBookIDs.contains(id), let digest = previous["digest"] else { return true }
+            return (try? ContentFingerprint.digest(of: url)) != digest
         }
-        return (added, failures)
     }
 
-    /// 系统有时把「打开方式」交来的文件暂存在 Documents/Inbox；复制成功后只清理这种
-    /// App 自己的暂存文件，绝不删除 iCloud Drive 或第三方文件提供器里的原件。
-    static func removeStagedSource(_ source: URL) {
+    /// Finder 和 Inbox 文件可能在导入时被替换；永远不自动删除用户可见的原文件。
+    /// 记住已处理的内容，避免 Finder 文件每次启动都重复导入；内容改变后会再次处理。
+    static func markStagedSourceHandled(_ source: URL, matching digest: String, bookID: String) {
         let url = source.standardizedFileURL
         let documents = Paths.documents.standardizedFileURL
-        let inbox = documents.appendingPathComponent("Inbox", isDirectory: true).path + "/"
-        let isDirectChild = url.deletingLastPathComponent() == documents
-        guard isDirectChild || url.path.hasPrefix(inbox) else { return }
-        try? FileManager.default.removeItem(at: url)
+        guard url.deletingLastPathComponent() == documents else { return }
+        inboxStateQueue.sync {
+            var handled = UserDefaults.standard.dictionary(forKey: handledInboxKey) as? [String: [String: String]] ?? [:]
+            handled[url.lastPathComponent] = ["digest": digest, "bookID": bookID]
+            UserDefaults.standard.set(handled, forKey: handledInboxKey)
+        }
     }
 
     /// 封面直接拷原图（后缀统一 .png，UIImage 按内容解码，不看后缀）

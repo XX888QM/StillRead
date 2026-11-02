@@ -3,7 +3,7 @@ let readingPositionUserScript = #"""
 (function () {
   if (window.__readingPosition) return;
   var api = window.__readingPosition = { restoring: false };
-  var width = innerWidth, height = innerHeight, anchor = null, frame = 0;
+  var width = innerWidth, height = innerHeight, anchor = null, frame = 0, snapshotTimer = 0;
   var capturedY = scrollY;
 
   function charRect(node, offset) {
@@ -11,6 +11,41 @@ let readingPositionUserScript = #"""
     range.setStart(node, offset);
     range.setEnd(node, Math.min(offset + 1, node.length));
     return range.getBoundingClientRect();
+  }
+  function textWalker() {
+    return document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+  }
+  // This only runs after scrolling has settled or when the native app explicitly saves.
+  // Keeping it out of capture() avoids walking an entire long chapter on every scroll frame.
+  function textOffset(node, offset) {
+    var w = textWalker(), pos = 0, n;
+    while ((n = w.nextNode())) {
+      if (n === node) return pos + Math.max(0, Math.min(offset, n.length));
+      pos += n.length;
+    }
+    return -1;
+  }
+  function textNodeAt(offset) {
+    var w = textWalker(), pos = 0, n;
+    while ((n = w.nextNode())) {
+      if (offset < pos + n.length) return { node: n, offset: Math.max(0, offset - pos) };
+      pos += n.length;
+    }
+    return null;
+  }
+  function previewAt(node, offset) {
+    if (!node) return '';
+    var w = textWalker(), started = false, text = '', n;
+    while ((n = w.nextNode()) && text.length < 120) {
+      if (n === node) started = true;
+      if (!started) continue;
+      var start = n === node ? offset : 0;
+      while (start < n.length && text.length < 120) {
+        text = (text + n.nodeValue.slice(start, start + 256)).replace(/\s+/g, ' ').trimStart();
+        start += 256;
+      }
+    }
+    return text.replace(/\s+/g, ' ').trim().slice(0, 120);
   }
   function capture() {
     // Resize can emit scroll before resize: keep the last anchor from the old layout.
@@ -41,6 +76,16 @@ let readingPositionUserScript = #"""
   function restore() {
     if (!anchor) return false;
     if (anchor.top) { scrollTo(0, 0); return true; }
+    if (anchor.textOffset !== undefined) {
+      var point = textNodeAt(anchor.textOffset);
+      if (point) {
+        anchor = { node: point.node, offset: point.offset, y: anchor.y || Math.min(64, innerHeight / 4) };
+        return restore();
+      }
+      if (anchor.fallbackRatio === undefined) return false;
+      anchor = { ratio: anchor.fallbackRatio };
+      return restore();
+    }
     if (anchor.ratio !== undefined) {
       scrollTo(0, Math.max(0, document.documentElement.scrollHeight - innerHeight) * anchor.ratio);
       return true;
@@ -61,6 +106,24 @@ let readingPositionUserScript = #"""
       window.webkit.messageHandlers.position.postMessage({ kind: 'positionRestored', ratio: Math.max(0, Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))) });
     }
   }
+  function snapshot(captureNow) {
+    if (captureNow) capture();
+    var node = anchor && anchor.node, offset = anchor && anchor.offset;
+    if (anchor && anchor.top) { var top = textNodeAt(0); node = top && top.node; offset = top && top.offset; }
+    var position = node ? textOffset(node, offset) : -1;
+    return {
+      ratio: Math.max(0, Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))),
+      offset: position,
+      preview: position >= 0 ? previewAt(node, offset) : ''
+    };
+  }
+  function reportSnapshot(captureNow) {
+    var value = snapshot(captureNow);
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.position) {
+      window.webkit.messageHandlers.position.postMessage({ kind: 'position', ratio: value.ratio, offset: value.offset, preview: value.preview });
+    }
+    return value;
+  }
   function schedule() {
     cancelAnimationFrame(frame);
     width = innerWidth; height = innerHeight;
@@ -74,14 +137,25 @@ let readingPositionUserScript = #"""
         // Keep the exact character across repeated reflows, not a new point on its line.
         if (initial || !restored) capture();
         report();
+        reportSnapshot(false);
       });
     });
   }
-  api.restoreInitial = function (ratio) {
-    anchor = { ratio: Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0 };
+  api.restoreInitial = function (ratio, offset) {
+    var safeRatio = Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
+    anchor = Number.isFinite(offset) && offset >= 0 ? { textOffset: Math.floor(offset), fallbackRatio: safeRatio } : { ratio: safeRatio };
     schedule();
   };
   api.capture = capture;
+  api.snapshot = function () { return snapshot(true); };
+  api.scrollToOffset = function (offset) {
+    var point = Number.isFinite(offset) && offset >= 0 ? textNodeAt(Math.floor(offset)) : null;
+    if (!point) return false;
+    var r = charRect(point.node, point.offset);
+    scrollTo(0, scrollY + r.top - Math.min(64, innerHeight / 4));
+    capture(); reportSnapshot(false);
+    return true;
+  };
   api.cancel = function (event) {
     if (event && !event.isTrusted) return;
     cancelAnimationFrame(frame);
@@ -91,12 +165,14 @@ let readingPositionUserScript = #"""
     if (event && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.position) {
       window.webkit.messageHandlers.position.postMessage({ kind: 'userScroll' });
     }
-    frame = requestAnimationFrame(function () { capture(); report(); });
+    frame = requestAnimationFrame(function () { capture(); reportSnapshot(false); });
   };
   addEventListener('scroll', function () {
     if (api.restoring || width !== innerWidth || height !== innerHeight || scrollY === capturedY) return;
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(capture);
+    clearTimeout(snapshotTimer);
+    snapshotTimer = setTimeout(function () { reportSnapshot(true); }, 250);
   }, { passive: true });
   addEventListener('resize', function (event) {
     if (!event.isTrusted) return;

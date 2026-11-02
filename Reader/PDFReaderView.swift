@@ -16,6 +16,9 @@ struct PDFReaderView: View {
     @State private var showChrome = true
     @State private var showTOC = false
     @State private var showMarks = false
+    @State private var showSearch = false
+    @State private var searchQuery = ""
+    @State private var searchState: PDFSearchState = .idle
     @State private var outline: [(title: String, page: Int)] = []
     @State private var document: PDFDocument?
 
@@ -56,6 +59,7 @@ struct PDFReaderView: View {
                 page = min(max(mark.pageIndex, 0), max(total - 1, 0))
             }
         }
+        .sheet(isPresented: $showSearch) { searchSheet }
     }
 
     // ponytail: 不做「剩余阅读时长」——PDF 取文字量不准，页码本身就是进度指示，没必要重复算
@@ -87,6 +91,13 @@ struct PDFReaderView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text(currentBookmark == nil ? "Add Bookmark" : "Remove Bookmark"))
+                Button { showSearch = true } label: {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("Search in PDF"))
                 Button { showMarks = true } label: {
                     Image(systemName: "list.bullet.rectangle")
                         .foregroundStyle(Color.accentColor)
@@ -143,6 +154,74 @@ struct PDFReaderView: View {
         }
     }
 
+    private var searchSheet: some View {
+        NavigationStack {
+            Group {
+                switch searchState {
+                case .idle:
+                    ContentUnavailableView("Search This PDF", systemImage: "magnifyingglass",
+                                           description: Text("Enter a word to search selectable PDF text."))
+                case .searching:
+                    ProgressView("Searching PDF…")
+                case .results(let result):
+                    if !result.isAvailable {
+                        ContentUnavailableView("Can't Open This PDF", systemImage: "doc.richtext",
+                                               description: Text("The file may be damaged or deleted."))
+                    } else if result.hits.isEmpty {
+                        ContentUnavailableView(result.hasSearchableText ? "No Results" : "No Searchable Text",
+                                               systemImage: result.hasSearchableText ? "magnifyingglass" : "doc.text.magnifyingglass",
+                                               description: Text(result.hasSearchableText
+                                                                 ? "Try a different word."
+                                                                 : "This PDF appears to be scanned images, so its text cannot be searched."))
+                    } else {
+                        List {
+                            if result.isTruncated {
+                                Text("Showing the first 100 matching pages.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(result.hits) { hit in
+                                Button {
+                                    page = hit.page
+                                    showSearch = false
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(String(format: String(localized: "Page %d"), hit.page + 1))
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(Color.accentColor)
+                                        Text(hit.snippet).lineLimit(3).foregroundStyle(.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Search in PDF")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchQuery, prompt: Text("Search in PDF"))
+            .task(id: searchQuery) {
+                let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !query.isEmpty else {
+                    searchState = .idle
+                    return
+                }
+                // 连续打字时先等一小会；新输入会取消本次 task，不为每个字符扫整本 PDF。
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+                searchState = .searching
+                let result = await PDFTextSearch.find(query, in: book.fileURL)
+                guard !Task.isCancelled else { return }
+                searchState = .results(result)
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showSearch = false }
+                }
+            }
+        }
+    }
+
     private func load() async {
         let url = book.fileURL
         let doc = await Task.detached(priority: .userInitiated) { PDFDocument(url: url) }.value
@@ -196,6 +275,12 @@ struct PDFReaderView: View {
         }
         try? context.save()
     }
+}
+
+private enum PDFSearchState {
+    case idle
+    case searching
+    case results(PDFTextSearch.Result)
 }
 
 private struct PDFKitView: UIViewRepresentable {

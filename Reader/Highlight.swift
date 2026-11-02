@@ -10,6 +10,8 @@ final class Highlight {
     var chapterIndex: Int = 0           // EPUB 章序号；PDF 存 0
     var pageIndex: Int = 0              // PDF 页码；EPUB 存 0
     var scrollRatio: Double = 0         // 书签记的章内位置
+    /// 书签锚定的章内字符偏移；-1 表示旧书签，回退到 scrollRatio。
+    var bookmarkOffset: Int = -1
     var text: String = ""
     var startOffset: Int = 0            // 划线在该章纯文本里的字符偏移
     var length: Int = 0

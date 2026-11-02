@@ -14,19 +14,25 @@ struct EpubReaderView: View {
     @AppStorage(SettingsKey.speechRate) private var speechRateMultiplier = 1.0
     @AppStorage(SettingsKey.margin) private var margin = 26.0
     @AppStorage(SettingsKey.autoScrollSpeed) private var autoScrollSpeed = 1.0
+    @AppStorage("readerToolsHintSeen") private var readerToolsHintSeen = false
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var epub: Epub?
     @State private var loadError: String?
     @State private var chapter = 0
     @State private var restoreRatio: Double = 0
+    @State private var restoreOffset: Int = -1
     @State private var currentRatio: Double = 0
+    @State private var currentOffset: Int = -1
+    @State private var currentPreview = ""
     @State private var chapterMinutes: [Double]?
     @State private var showChrome = true
     @State private var showSettings = false
     @State private var showTOC = false
     @State private var speech = SpeechService()
     @State private var chapterParagraphs: [String] = []
+    @State private var chapterParagraphOffsets: [Int] = []
+    @State private var chapterReady = false
     @State private var showMarks = false
     @State private var tappedMark: Highlight?
     @State private var pendingScroll: ScrollTarget?
@@ -57,6 +63,7 @@ struct EpubReaderView: View {
                                readAccess: epub.root,
                                css: css,
                                restoreRatio: $restoreRatio,
+                               restoreOffset: $restoreOffset,
                                currentRatio: $currentRatio,
                                speakParagraph: speech.state == .idle ? nil : speech.paragraphIndex,
                                highlightsJSON: highlightsJSON,
@@ -72,8 +79,22 @@ struct EpubReaderView: View {
                                onTapHighlight: { id in tappedMark = marks.first { $0.domID == id } },
                                onTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } },
                                onEdge: { forward in turn(forward ? 1 : -1) },
-                               onParagraphs: { paras in
+                               onReadingPosition: { ratio, offset, preview in
+                                   currentRatio = ratio
+                                   if offset >= 0 {
+                                       currentOffset = offset
+                                       currentPreview = preview
+                                   } else {
+                                       // Image-only or malformed chapters have no durable text anchor.
+                                       // Never carry an earlier chapter's offset into this new ratio.
+                                       currentOffset = -1
+                                       currentPreview = ""
+                                   }
+                               },
+                               onChapterReady: { chapterReady = true },
+                               onParagraphs: { paras, offsets in
                                    chapterParagraphs = paras
+                                   chapterParagraphOffsets = offsets
                                    #if DEBUG
                                    // 联调用：xcrun simctl launch ... -openBook epub -speak 1
                                    if ProcessInfo.processInfo.arguments.contains("-speak"),
@@ -95,7 +116,12 @@ struct EpubReaderView: View {
             }
 
             VStack(spacing: 0) {
-                if showChrome { topBar.transition(.opacity) }
+                if showChrome {
+                    topBar.transition(.opacity)
+                    if !readerToolsHintSeen && chapterReady {
+                        readerToolsHint.transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
                 Spacer()
                 if hasSelection { highlightButton.transition(.scale.combined(with: .opacity)) }
                 if speech.state != .idle {
@@ -257,6 +283,28 @@ struct EpubReaderView: View {
         }
         .padding(.horizontal, 4)
         .background(.bar)
+    }
+
+    /// 只在首次看到阅读工具时出现；放在工具栏下面而不是压在正文上，读者可以立即关闭。
+    private var readerToolsHint: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "hand.tap")
+                .foregroundStyle(Color.accentColor)
+            Text("Tap the page to show reading tools. More has bookmarks, search, read aloud, and auto-scroll.")
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Done") {
+                readerToolsHintSeen = true
+                withAnimation(.easeInOut(duration: 0.2)) { showChrome = false }
+            }
+                .font(.caption.weight(.semibold))
+                .accessibilityLabel(Text("Done"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.thinMaterial)
+        .accessibilityElement(children: .combine)
     }
 
     /// 底栏一行滑块 + 一行文字（进度和剩余时长合成一句，原来分两行显得啰嗦）
@@ -429,6 +477,7 @@ struct EpubReaderView: View {
         let cache = book.cacheDir
         let start = book.chapterIndex
         let ratio = book.scrollRatio
+        let offset = book.readingOffset
         let title = book.title
         do {
             let parsed = try await Task.detached(priority: .userInitiated) {
@@ -439,11 +488,13 @@ struct EpubReaderView: View {
             book.totalUnits = parsed.chapters.count
             chapter = min(max(start, 0), max(parsed.chapters.count - 1, 0))
             restoreRatio = ratio
+            restoreOffset = offset
+            currentOffset = offset
             book.lastOpenedAt = Date()
             countReadingTime(for: parsed.chapters)
-            // 三秒后自动收起浮层，别挡字
+            // 已看过工具提示时才自动收起；首次必须等读者看完并主动关闭。
             try? await Task.sleep(for: .seconds(2.5))
-            if showChrome { withAnimation { showChrome = false } }
+            if readerToolsHintSeen, showChrome { withAnimation { showChrome = false } }
         } catch {
             // 文件被用户从「文件」App 删掉是最常见的失败，系统给的报错里带一串 UUID 文件名，
             // 用户看不懂，换成人话；其余错误（书损坏之类）保留原文，好定位问题
@@ -469,24 +520,35 @@ struct EpubReaderView: View {
         guard epub.chapters.indices.contains(next) else { return }
         // 往前翻回到上一章末尾，往后翻从头开始
         restoreRatio = delta < 0 ? 1 : 0
+        restoreOffset = -1
         chapter = next
         currentRatio = restoreRatio
+        currentOffset = -1
+        currentPreview = ""
+        chapterReady = false
         chapterParagraphs = []   // 新章节段落还没到，别让朗读读到上一章的旧文本
+        chapterParagraphOffsets = []
         save()
     }
 
     private func jump(to index: Int) {
         guard let epub, epub.chapters.indices.contains(index), index != chapter else { return }
         restoreRatio = 0
+        restoreOffset = -1
         chapter = index
         currentRatio = 0
+        currentOffset = -1
+        currentPreview = ""
+        chapterReady = false
         chapterParagraphs = []
+        chapterParagraphOffsets = []
         save()
     }
 
     private func save() {
         book.chapterIndex = chapter
         book.scrollRatio = currentRatio
+        book.readingOffset = currentOffset
         book.lastOpenedAt = Date()
     }
 
@@ -494,7 +556,7 @@ struct EpubReaderView: View {
     private func toggleSpeech() {
         withAnimation(.easeInOut(duration: 0.2)) {
             if speech.state == .idle {
-                let start = chapterParagraphs.isEmpty ? 0 : Int(currentRatio * Double(chapterParagraphs.count))
+                let start = speechStartIndex()
                 speech.speak(paragraphs: chapterParagraphs, startIndex: start, rateMultiplier: speechRateMultiplier)
             } else {
                 speech.stop()
@@ -519,16 +581,23 @@ struct EpubReaderView: View {
 
     /// 同一章位置差不到 2% 就当同一个书签，再点是取消，不会存出一堆挨着的重复记录
     private var currentBookmark: Highlight? {
-        marks.first { $0.isBookmark && $0.chapterIndex == chapter && abs($0.scrollRatio - currentRatio) < 0.02 }
+        marks.first {
+            guard $0.isBookmark && $0.chapterIndex == chapter else { return false }
+            return $0.bookmarkOffset >= 0 && currentOffset >= 0
+                ? abs($0.bookmarkOffset - currentOffset) < 24
+                : abs($0.scrollRatio - currentRatio) < 0.02
+        }
     }
 
     private func toggleBookmark() {
         if let existing = currentBookmark {
             context.delete(existing)
         } else {
-            context.insert(Highlight(bookID: book.bookID, kind: "bookmark",
-                                     chapterIndex: chapter, scrollRatio: currentRatio,
-                                     text: bookmarkPreview()))
+            let mark = Highlight(bookID: book.bookID, kind: "bookmark",
+                                 chapterIndex: chapter, scrollRatio: currentRatio,
+                                 text: bookmarkPreview())
+            mark.bookmarkOffset = currentOffset
+            context.insert(mark)
         }
         try? context.save()
     }
@@ -536,9 +605,19 @@ struct EpubReaderView: View {
     /// ponytail: 书签预览文字直接从朗读那边已经取好的 chapterParagraphs 里按比例挑一段，
     /// 不再让 JS 跑一趟取屏幕顶部文字；位置差个一两段无所谓，够认出来是哪儿就行
     private func bookmarkPreview() -> String {
+        if !currentPreview.isEmpty { return currentPreview }
         guard !chapterParagraphs.isEmpty else { return epub?.chapters[safe: chapter]?.title ?? "" }
         let idx = min(Int(currentRatio * Double(chapterParagraphs.count)), chapterParagraphs.count - 1)
         return String(chapterParagraphs[idx].prefix(120))
+    }
+
+    private func speechStartIndex() -> Int {
+        guard !chapterParagraphs.isEmpty else { return 0 }
+        guard currentOffset >= 0,
+              let index = chapterParagraphOffsets.lastIndex(where: { $0 <= currentOffset }) else {
+            return min(Int(currentRatio * Double(chapterParagraphs.count)), chapterParagraphs.count - 1)
+        }
+        return index
     }
 
     private func addHighlight(_ text: String, _ start: Int, _ length: Int) {
@@ -553,10 +632,18 @@ struct EpubReaderView: View {
     private func jump(to mark: Highlight) {
         if mark.chapterIndex != chapter, let epub, epub.chapters.indices.contains(mark.chapterIndex) {
             restoreRatio = 0
+            restoreOffset = -1
             chapter = mark.chapterIndex
+            currentRatio = 0
+            currentOffset = -1
+            currentPreview = ""
+            chapterReady = false
             chapterParagraphs = []
+            chapterParagraphOffsets = []
         }
-        pendingScroll = mark.isBookmark ? .ratio(mark.scrollRatio) : .offset(mark.startOffset)
+        pendingScroll = mark.isBookmark
+            ? (mark.bookmarkOffset >= 0 ? .offset(mark.bookmarkOffset) : .ratio(mark.scrollRatio))
+            : .offset(mark.startOffset)
     }
 
     /// 传给页面的划线清单；颜色带上当前明暗，换主题会自动重新套一遍
@@ -621,6 +708,11 @@ struct EpubReaderView: View {
     }
 }
 
+private struct ParagraphPayload: Decodable {
+    let paragraphs: [String]
+    let offsets: [Int]
+}
+
 // MARK: - WKWebView 包装
 
 private struct ChapterWebView: UIViewRepresentable {
@@ -628,6 +720,7 @@ private struct ChapterWebView: UIViewRepresentable {
     let readAccess: URL
     let css: String
     @Binding var restoreRatio: Double
+    @Binding var restoreOffset: Int
     @Binding var currentRatio: Double
     let speakParagraph: Int?
     let highlightsJSON: String
@@ -641,7 +734,9 @@ private struct ChapterWebView: UIViewRepresentable {
     let onTapHighlight: (String) -> Void
     let onTap: () -> Void
     let onEdge: (Bool) -> Void
-    let onParagraphs: ([String]) -> Void
+    let onReadingPosition: (Double, Int, String) -> Void
+    let onChapterReady: () -> Void
+    let onParagraphs: ([String], [Int]) -> Void
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -760,6 +855,11 @@ private struct ChapterWebView: UIViewRepresentable {
                     guard pageReady, let ratio = body["ratio"] as? Double, ratio.isFinite else { return }
                     didRestore = true
                     parent.currentRatio = min(max(ratio, 0), 1)
+                case "position":
+                    guard pageReady, let ratio = body["ratio"] as? Double, ratio.isFinite else { return }
+                    let offset = min(max(body["offset"] as? Int ?? -1, -1), 50_000_000)
+                    let preview = String((body["preview"] as? String ?? "").prefix(120))
+                    parent.onReadingPosition(min(max(ratio, 0), 1), offset, preview)
                 default: break
                 }
                 return
@@ -822,13 +922,13 @@ private struct ChapterWebView: UIViewRepresentable {
             case .ratio(let r):
                 js = "window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * \(r));"
             case .offset(let off):
-                js = "window.__hl && __hl.scrollToOffset(\(off));"
+                js = "window.__readingPosition && __readingPosition.scrollToOffset(\(off));"
             }
             DispatchQueue.main.async { self.parent.pendingScroll = nil }
-            web.evaluateJavaScript(js)
+            web.evaluateJavaScript(js, in: nil, in: .defaultClient)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 guard let self, self.restoreGen == gen else { return }
-                self.web?.evaluateJavaScript(js)
+                self.web?.evaluateJavaScript(js, in: nil, in: .defaultClient)
             }
         }
 
@@ -852,7 +952,8 @@ private struct ChapterWebView: UIViewRepresentable {
             didRestore = false
             let ratio = parent.restoreRatio.isFinite ? min(max(parent.restoreRatio, 0), 1) : 0
             let gen = restoreGen
-            webView.evaluateJavaScript("window.__readingPosition.restoreInitial(\(ratio));", in: nil, in: .defaultClient) { [weak self] result in
+            let offset = parent.restoreOffset >= 0 ? parent.restoreOffset : -1
+            webView.evaluateJavaScript("window.__readingPosition.restoreInitial(\(ratio), \(offset));", in: nil, in: .defaultClient) { [weak self] result in
                 guard let self, self.restoreGen == gen else { return }
                 if case .failure = result {
                     self.didRestore = true
@@ -862,6 +963,7 @@ private struct ChapterWebView: UIViewRepresentable {
                 }
             }
             extractParagraphs()
+            parent.onChapterReady()
             appliedHighlights = nil     // 新页面上一个 mark 都没有，整套重新套
             syncHighlights()
             applyPendingScroll()
@@ -879,21 +981,29 @@ private struct ChapterWebView: UIViewRepresentable {
             let js = """
             (function(){
               var sel = 'p,div,h1,h2,h3,h4,h5,h6,li,blockquote';
-              var all = document.querySelectorAll(sel);
-              var out = [];
+              var all = document.querySelectorAll(sel), out = [], offsets = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null), pos = 0, node, starts = new WeakMap();
+              while ((node = w.nextNode())) { starts.set(node, pos); pos += node.nodeValue.length; }
               for (var i = 0; i < all.length; i++) {
                 var el = all[i];
                 if (el.querySelector(sel)) continue;
                 var t = (el.textContent || '').replace(/\\s+/g, ' ').trim();
                 if (!t) continue;
+                var first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null).nextNode();
                 el.setAttribute('data-sp-idx', out.length);
                 out.push(t);
+                offsets.push(first ? (starts.get(first) || 0) : 0);
               }
-              return out;
+              return JSON.stringify({ paragraphs: out, offsets: offsets });
             })();
             """
             web.evaluateJavaScript(js) { [weak self] result, _ in
-                self?.parent.onParagraphs(result as? [String] ?? [])
+                guard let text = result as? String,
+                      let data = text.data(using: .utf8),
+                      let payload = try? JSONDecoder().decode(ParagraphPayload.self, from: data) else {
+                    self?.parent.onParagraphs([], [])
+                    return
+                }
+                self?.parent.onParagraphs(payload.paragraphs, payload.offsets)
             }
         }
 
@@ -931,6 +1041,27 @@ private struct ChapterWebView: UIViewRepresentable {
             guard didRestore else { return }
             let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 1)
             parent.currentRatio = min(max(scrollView.contentOffset.y / maxY, 0), 1)
+        }
+
+        func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+            if !decelerate { snapshotPosition() }
+        }
+
+        func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+            snapshotPosition()
+        }
+
+        /// UIKit 知道用户已经停下滚动时，立即存一次文字锚点；避免用户刚翻完就退出时只剩百分比。
+        private func snapshotPosition() {
+            web?.evaluateJavaScript("window.__readingPosition && __readingPosition.snapshot();", in: nil, in: .defaultClient) { [weak self] result in
+                guard let self,
+                      let value = try? result.get(),
+                      let body = value as? [String: Any],
+                      let ratio = body["ratio"] as? Double,
+                      ratio.isFinite else { return }
+                self.parent.onReadingPosition(min(max(ratio, 0), 1), min(max(body["offset"] as? Int ?? -1, -1), 50_000_000),
+                                              String((body["preview"] as? String ?? "").prefix(120)))
+            }
         }
 
         /// 先问一句点没点在高亮上：点高亮是弹菜单，不能顺手把章给翻了

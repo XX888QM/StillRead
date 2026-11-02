@@ -124,7 +124,9 @@ if let range = bytes.range(of: Data("payload.txt".utf8)) {
 
 // MARK: 书内搜索
 let hits = Epub.search("汪淼", in: book.chapters)
-assert(hits.count == 400, "搜索命中数不对：\(hits.count)")
+assert(hits.count == 300, "搜索命中数不对：\(hits.count)")
+assert(Epub.search("汪淼", in: book.chapters, limit: 400).count == 400,
+       "提高搜索上限时应找到全部 400 条")
 assert(hits.allSatisfy { $0.snippet.contains("汪淼") }, "结果片段里应该含关键词")
 assert(hits[0].chapterIndex == 0 && hits[0].occurrence == 0, "第一条命中定位不对")
 assert(hits[5].occurrence == 5, "出现序号应该连续递增")
@@ -176,6 +178,7 @@ assert(healed2.chapters.count >= 1, "缓存清掉后 TXT 打不开了")
 assert(healed2.title == "自愈测试", "自愈后书名丢了：\(healed2.title)")
 
 // MARK: 损坏压缩包不该把内存吃爆（自报大小异常大时直接判损坏）
+assert(Zip.ZipError.insufficientBookSpace.errorDescription == "Not enough storage to open this book.")
 let bomb = tmp.appendingPathComponent("bomb.zip")
 var bombBytes = try Data(contentsOf: epubURL)
 // 把中央目录里第一个条目的"解压后大小"改成 3GB
@@ -187,9 +190,9 @@ if let cd = bombBytes.range(of: Data([0x50, 0x4b, 0x01, 0x02])) {
         let bombOut = tmp.appendingPathComponent("bombout")
         do {
             try Zip.extract(bomb, to: bombOut)
-            // 没抛也行（可能被别的校验挡在前面），只要没吃掉几个 G 内存
+            assertionFailure("oversized EPUB entries must be rejected before extraction")
         } catch {
-            // 正常路径：直接判损坏
+            assert(!FileManager.default.fileExists(atPath: bombOut.path), "invalid EPUB must not leave partial output")
         }
     }
 }

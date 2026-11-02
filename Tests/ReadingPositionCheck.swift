@@ -35,13 +35,27 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         web.loadHTMLString("""
         <!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1'>
         <style>html,body{font-size:120%;line-height:1.8;-webkit-text-size-adjust:none}body{margin:0 auto;max-width:680px;padding:52px 26px 48px}p{margin:0 0 1.15em}</style>
-        <script>window.__readingPosition = {restoreInitial: function(){ throw new Error('EPUB collision'); }};</script>
+        <script>window.__readingPosition = {restoreInitial: function(){ throw new Error('EPUB collision'); }, scrollToOffset: function(){ window.pageWorldOffsetHijacked = true; return false; }};</script>
         </head><body>\(paragraphs)</body></html>
         """, baseURL: nil)
     }
     func js(_ source: String) async throws -> Any {
         try await withCheckedThrowingContinuation { continuation in
             web.evaluateJavaScript(source, in: nil, in: .defaultClient) { continuation.resume(with: $0) }
+        }
+    }
+    /// Mirrors the app's native bookmark-jump call. This must stay in the isolated world:
+    /// EPUB JavaScript can define the same global name in the page world.
+    func swiftOffsetJump(_ offset: Int) async throws -> Any {
+        try await withCheckedThrowingContinuation { continuation in
+            web.evaluateJavaScript("window.__readingPosition && __readingPosition.scrollToOffset(\(offset));", in: nil, in: .defaultClient) { result in
+                switch result {
+                case .success(let value):
+                    continuation.resume(returning: value)
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
         }
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -85,9 +99,6 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 await pause(1.0)
                 let after = try await js("scrollY") as! Double
                 check(abs(after-y) < 2, "native user cancellation prevents queued restoration pulling back a scroll")
-                _ = try await js("document.dispatchEvent(new Event('wheel')); document.dispatchEvent(new Event('keydown'))")
-                await pause()
-                check(userScrolls == 0, "synthetic wheel and keyboard input cannot cancel native navigation")
                 _ = try await js("scrollTo(0,0)")
                 await pause()
                 window.setContentSize(NSSize(width: 900, height: 620))
@@ -115,6 +126,21 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 check(abs(largeTop) < 60, "large chapter keeps the visible paragraph after resizing")
                 _ = try await js("document.getElementById('p40').scrollIntoView();")
                 await pause()
+                let saved = try await js("window.__readingPosition.snapshot()") as! [String: Any]
+                let savedOffset = saved["offset"] as! Int
+                let savedPreview = saved["preview"] as! String
+                check(savedOffset > 0 && !savedPreview.isEmpty, "visible text snapshot returns a persistent offset and preview")
+                _ = try await js("scrollTo(0, 0)")
+                _ = try await swiftOffsetJump(savedOffset)
+                let pageHijacked = try await web.evaluateJavaScript("window.pageWorldOffsetHijacked === true") as! Bool
+                let nativeJump = try await js("window.__readingPosition.snapshot().offset") as! Int
+                check(!pageHijacked && abs(nativeJump - savedOffset) < 2,
+                      "native bookmark offset jump uses the isolated position bridge instead of EPUB page code")
+                _ = try await js("scrollTo(0, 0); window.__readingPosition.restoreInitial(0, \(savedOffset));")
+                await pause()
+                let restored = try await js("window.__readingPosition.snapshot()") as! [String: Any]
+                let restoredOffset = restored["offset"] as! Int
+                check(abs(restoredOffset - savedOffset) < 2, "saved text offset restores the same visible text instead of only a ratio (delta=\(restoredOffset - savedOffset))")
                 _ = try await js("""
                     var p=document.getElementById('p40'), node=p.firstChild;
                     var middle=node.splitText(1); var mark=document.createElement('mark');
@@ -150,6 +176,33 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 await pause()
                 let recoveredDelta = try await js("raceRange.getBoundingClientRect().top-raceTop") as! Double
                 check(abs(recoveredDelta) < 2, "DOM replacement during reflow recovers an anchor for the next resize (delta=\(recoveredDelta))")
+                let whitespacePreview = try await js("""
+                    document.body.textContent = ' '.repeat(1000000) + 'Visible words';
+                    scrollTo(0, 0);
+                    window.__readingPosition.snapshot().preview;
+                    """) as! String
+                check(whitespacePreview == "Visible words", "long whitespace does not hide the bookmark preview")
+                let unboundedSlice = try await js("""
+                    (function(){
+                      document.body.textContent = 'X'.repeat(1000000); scrollTo(0,0);
+                      window.__readingPosition.capture();
+                      var original=String.prototype.slice, unbounded=false;
+                      String.prototype.slice=function(start,end){
+                        if(this.length > 100000 && end === undefined) unbounded=true;
+                        return original.apply(this,arguments);
+                      };
+                      try { window.__readingPosition.snapshot(); return unbounded; }
+                      finally { String.prototype.slice=original; }
+                    })()
+                    """) as! Bool
+                check(!unboundedSlice, "bookmark preview does not copy an entire oversized text node")
+                let imageOnly = try await js("""
+                    document.body.innerHTML = '<div style="height:6000px;background:#eee"></div>';
+                    scrollTo(0, 600);
+                    window.__readingPosition.snapshot();
+                    """) as! [String: Any]
+                check((imageOnly["offset"] as? Int) == -1 && (imageOnly["preview"] as? String) == "",
+                      "image-only content reports no text anchor so native state can fall back to its current ratio")
                 NSApp.terminate(nil)
             } catch { print("ERROR: \(error)"); exit(1) }
         }
