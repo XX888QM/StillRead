@@ -113,7 +113,9 @@ struct Epub {
 
         let sectionFormat = NSLocalizedString("Section %lld", comment: "fallback chapter name")
         let chapters = files.enumerated().map { i, f in
-            Chapter(title: titles[normalize(f.href)] ?? String(format: sectionFormat, i + 1),
+            Chapter(title: titles[normalize(f.href)]
+                        ?? headingTitle(of: f.url, bookTitle: opf.title)
+                        ?? String(format: sectionFormat, i + 1),
                     url: f.url)
         }
 
@@ -196,12 +198,76 @@ extension Epub {
                                              with: " ", options: [.regularExpression, .caseInsensitive])
         }
         text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        // &amp; 放最后，否则 "&amp;lt;" 会被连着解两次
-        for (entity, char) in [("&nbsp;", " "), ("&#160;", " "), ("&lt;", "<"), ("&gt;", ">"),
-                               ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&amp;", "&")] {
-            text = text.replacingOccurrences(of: entity, with: char, options: .caseInsensitive)
+        return collapseWhitespace(decodeEntities(text))
+    }
+
+    private static let namedEntities: [String: String] = [
+        "nbsp": " ", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "amp": "&",
+        "ldquo": "\u{201C}", "rdquo": "\u{201D}", "lsquo": "\u{2018}", "rsquo": "\u{2019}",
+        "mdash": "\u{2014}", "ndash": "\u{2013}", "hellip": "\u{2026}", "middot": "\u{00B7}",
+        "bull": "\u{2022}", "laquo": "\u{00AB}", "raquo": "\u{00BB}", "times": "\u{00D7}",
+        "deg": "\u{00B0}", "copy": "\u{00A9}", "reg": "\u{00AE}", "trade": "\u{2122}",
+        "emsp": "\u{2003}", "ensp": "\u{2002}", "thinsp": "\u{2009}", "shy": "",
+    ]
+
+    /// HTML 实体解码。口径要跟浏览器 DOM 一致：搜索定位、朗读跟随都靠两边文字对得上。
+    /// 一遍扫描替换，「&amp;lt;」只解一层，不会被连着解成「<」
+    static func decodeEntities(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        let ns = s as NSString
+        let regex = try! NSRegularExpression(pattern: "&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+        var out = ""
+        var last = 0
+        for m in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            let body = ns.substring(with: m.range(at: 1))
+            var replacement: String?
+            if body.hasPrefix("#") {
+                let hex = body.dropFirst().first.map { $0 == "x" || $0 == "X" } ?? false
+                let digits = hex ? body.dropFirst(2) : body.dropFirst()
+                if let v = UInt32(digits, radix: hex ? 16 : 10), let scalar = Unicode.Scalar(v) {
+                    replacement = v == 0xA0 ? " " : String(scalar)
+                }
+            } else {
+                replacement = namedEntities[body] ?? namedEntities[body.lowercased()]
+            }
+            guard let replacement else { continue }
+            out += ns.substring(with: NSRange(location: last, length: m.range.location - last)) + replacement
+            last = m.range.location + m.range.length
         }
-        return collapseWhitespace(text)
+        return out + ns.substring(from: last)
+    }
+
+    /// 目录里没有这一章时，拿章节自己的第一个标题（h1~h3）当章名，比「第 N 节」好认。
+    /// 只读文件开头一小段，章节多也不拖慢打开。跟书名一样（或以书名开头，TXT 转出来的就是这样）的不算
+    static func headingTitle(of url: URL, bookTitle: String) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 16_384) else { return nil }
+        // 第一次打开时章节还没转成 UTF-8（转码在 parse 之后），这里按同一套规则判断编码
+        let head = TextEncoding.decode(data, declared: TextEncoding.declaredCharset(in: data))
+        guard let r = head.range(of: "<h[1-3]\\b[^>]*>[\\s\\S]*?</h[1-3]>",
+                                 options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let text = plainText(from: String(head[r])).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, text.count <= 80,
+              bookTitle.isEmpty || !text.hasPrefix(bookTitle) else { return nil }
+        return text
+    }
+
+    /// 章节按块级元素切成段落，给朗读用。WebView 在后台会被系统挂起，
+    /// 锁屏听书跨章时只能靠这里在 Swift 侧直接取下一章的文字
+    static func paragraphs(from html: String) -> [String] {
+        var text = html
+        for tag in ["head", "script", "style"] {
+            text = text.replacingOccurrences(of: "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>", with: " ",
+                                             options: [.regularExpression, .caseInsensitive])
+        }
+        // 换行在 HTML 里只是空白，先压掉，免得一段话被源码里的折行切碎
+        text = text.replacingOccurrences(of: "[\\r\\n]+", with: " ", options: .regularExpression)
+        text = text.replacingOccurrences(of: "</?(p|div|h[1-6]|li|blockquote|br|tr|section|article)\\b[^>]*>",
+                                         with: "\n", options: [.regularExpression, .caseInsensitive])
+        return text.components(separatedBy: "\n")
+            .map { plainText(from: $0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     /// 连续空白（含换行、全角空格）压成一个普通空格

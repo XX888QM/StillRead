@@ -1,15 +1,23 @@
 import AVFoundation
+import MediaPlayer
 import NaturalLanguage
 import Observation
 
 /// EPUB 朗读服务：整章按段落切成 utterance 依次入队，系统自动接龙往下念。
-/// 一个阅读页面一个实例，调用方（EpubReaderView）负责在退出/进后台时 stop()。
+/// 一个阅读页面一个实例，调用方（EpubReaderView）负责在退出阅读页时 stop()。
+/// 进后台、锁屏继续念（Info.plist 开了 audio 后台模式），锁屏界面/耳机线控可以暂停继续。
 @Observable
 final class SpeechService: NSObject {
     enum State { case idle, speaking, paused }
 
     private(set) var state: State = .idle
-    private(set) var paragraphIndex = 0   // 当前念到本章第几段，供滚动跟随用
+    private(set) var paragraphIndex = 0   // 当前念到本章第几段
+    /// 当前念的这段原文，页面靠它找到对应段落滚过去（段落可能来自 WebView，也可能来自 Swift 侧解析，编号对不上，文字对得上）
+    var currentParagraph: String? { paragraphs.indices.contains(paragraphIndex) ? paragraphs[paragraphIndex] : nil }
+
+    /// 锁屏界面显示的书名 / 章节名
+    var nowPlayingTitle = ""
+    var nowPlayingSubtitle = "" { didSet { if state != .idle { updateNowPlaying() } } }
 
     /// 一章念完（最后一段播完）时回调；翻不翻下一章由调用方决定
     var onFinishChapter: (() -> Void)?
@@ -21,38 +29,72 @@ final class SpeechService: NSObject {
     private var lastUtteranceID: ObjectIdentifier?
     private var utteranceIndex: [ObjectIdentifier: Int] = [:]
 
+    private var remoteTargets: [Any] = []
+
     override init() {
         super.init()
         synth.delegate = self
+        // 来电、Siri、别的 App 抢音频：系统会暂停合成器，这边状态得跟上，结束后按系统建议接着念
+        NotificationCenter.default.addObserver(self, selector: #selector(audioInterrupted(_:)),
+                                               name: AVAudioSession.interruptionNotification, object: nil)
+    }
+
+    @objc private func audioInterrupted(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        DispatchQueue.main.async {
+            switch type {
+            case .began:
+                guard self.state == .speaking else { return }
+                self.synth.pauseSpeaking(at: .immediate)
+                self.state = .paused
+                self.updateNowPlaying()
+            case .ended:
+                let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                    .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+                if options.contains(.shouldResume) {
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    self.resume()
+                }
+            @unknown default:
+                break
+            }
+        }
     }
 
     deinit {
         // ponytail: 兜底用，正常退出走 EpubReaderView.onDisappear 里的 stop()，
         // 这里防的是万一某种情况下 onDisappear 没触发，别让声音关不掉
         synth.stopSpeaking(at: .immediate)
+        detachRemoteCommands()
     }
 
     /// 开始/接着念一章。startIndex 用来从当前读到的地方接着念，而不是每次从头
     func speak(paragraphs: [String], startIndex: Int = 0, rateMultiplier: Double) {
-        guard !paragraphs.isEmpty else { return }
+        // 章节还没加载完或者是纯图片章节：没字可念，别挂一个空的锁屏播放卡
+        guard !paragraphs.isEmpty else { if state != .idle { stop() }; return }
         if paragraphs != self.paragraphs { voice = Self.detectVoice(paragraphs) }
         self.paragraphs = paragraphs
         rate = Self.rate(for: rateMultiplier)
-        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         enqueue(from: max(0, min(startIndex, paragraphs.count - 1)))
+        attachRemoteCommands()
+        updateNowPlaying()
     }
 
     func pause() {
         guard state == .speaking else { return }
         synth.pauseSpeaking(at: .word)
         state = .paused
+        updateNowPlaying()
     }
 
     func resume() {
         guard state == .paused else { return }
         synth.continueSpeaking()
         state = .speaking
+        updateNowPlaying()
     }
 
     func stop() {
@@ -62,8 +104,44 @@ final class SpeechService: NSObject {
         paragraphs = []
         paragraphIndex = 0
         state = .idle
+        detachRemoteCommands()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         // 会话不还回去，别的 App（音乐、播客）会一直被我们压着音量
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: 锁屏 / 控制中心 / 耳机线控
+
+    private func attachRemoteCommands() {
+        guard remoteTargets.isEmpty else { return }
+        let center = MPRemoteCommandCenter.shared()
+        remoteTargets = [
+            center.playCommand.addTarget { [weak self] _ in self?.resume(); return .success },
+            center.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success },
+            center.togglePlayPauseCommand.addTarget { [weak self] _ in
+                guard let self else { return .commandFailed }
+                if self.state == .speaking { self.pause() } else { self.resume() }
+                return .success
+            },
+        ]
+    }
+
+    private func detachRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        for target in remoteTargets {
+            center.playCommand.removeTarget(target)
+            center.pauseCommand.removeTarget(target)
+            center.togglePlayPauseCommand.removeTarget(target)
+        }
+        remoteTargets = []
+    }
+
+    private func updateNowPlaying() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: nowPlayingSubtitle.isEmpty ? nowPlayingTitle : nowPlayingSubtitle,
+            MPMediaItemPropertyAlbumTitle: nowPlayingTitle,
+            MPNowPlayingInfoPropertyPlaybackRate: state == .speaking ? 1.0 : 0.0,
+        ]
     }
 
     /// 语速滑块变了。已经入队的 utterance 语速改不了，只能从当前段重新入队；

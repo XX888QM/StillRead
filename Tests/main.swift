@@ -267,4 +267,24 @@ let rebuilt = try Epub.open(fileURL: badTxt, cacheDir: staleTxtCache, title: "�
 let rebuiltText = try String(contentsOf: rebuilt.chapters[0].url, encoding: .utf8)
 assert(rebuiltText.contains(sample), "老 TXT 缓存没重转")
 
-print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8")
+// MARK: 没有目录时用章节自己的标题当章名
+let headURL = tmp.appendingPathComponent("head.xhtml")
+try "<html><body><h2 class=\"t\">第三章 <em>归来</em></h2><p>正文</p></body></html>".write(to: headURL, atomically: true, encoding: .utf8)
+assert(Epub.headingTitle(of: headURL, bookTitle: "某书") == "第三章 归来", "章节标题没取到")
+try "<html><body><h1>某书 (2/9)</h1></body></html>".write(to: headURL, atomically: true, encoding: .utf8)
+assert(Epub.headingTitle(of: headURL, bookTitle: "某书") == nil, "TXT 转出来的「书名 (2/9)」不该当章名")
+
+// MARK: 朗读用的段落切分（锁屏跨章时不靠 WebView）
+let paraHTML = """
+<html><head><title>标题不念</title><style>p { color: red; }</style></head><body>
+<h1>第一章</h1><p>第一段，
+源码里折了行。</p><div><p>嵌套&amp;段落</p></div>第三行<br/>第四行<script>var x = 1;</script>
+</body></html>
+"""
+let paras = Epub.paragraphs(from: paraHTML)
+assert(paras == ["第一章", "第一段， 源码里折了行。", "嵌套&段落", "第三行", "第四行"], "段落切分不对：\(paras)")
+// 中文书常见的引号、破折号、省略号实体要解开，不然朗读会念出「and ldquo」，搜索也对不上
+let ent = Epub.plainText(from: "<p>&ldquo;你好&rdquo;&mdash;&hellip;&#8220;甲&#x201D;&#12288;乙 &amp;lt; &unknown;</p>").trimmingCharacters(in: .whitespaces)
+assert(ent == "\u{201C}你好\u{201D}\u{2014}\u{2026}\u{201C}甲\u{201D} 乙 &lt; &unknown;", "实体解码不对：\(ent)")
+
+print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8 / 朗读段落切分 / 章名兜底")

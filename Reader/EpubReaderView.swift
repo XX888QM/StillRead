@@ -15,7 +15,6 @@ struct EpubReaderView: View {
     @AppStorage(SettingsKey.margin) private var margin = 26.0
     @AppStorage(SettingsKey.autoScrollSpeed) private var autoScrollSpeed = 1.0
     @AppStorage("readerToolsHintSeen") private var readerToolsHintSeen = false
-    @Environment(\.scenePhase) private var scenePhase
 
     @State private var epub: Epub?
     @State private var loadError: String?
@@ -45,6 +44,10 @@ struct EpubReaderView: View {
     @State private var searchJump: SearchJump?
     /// 语速改动的防抖句柄，见下面 onChange(of: speechRateMultiplier)
     @State private var rateApplyTask: Task<Void, Never>?
+    /// 拖章节滑块时先只记目标，松手再跳；不然拖过的每一章都要加载一遍
+    @State private var sliderTarget: Double?
+
+    private var keepScreenOn: Bool { autoScrolling || speech.state == .speaking }
 
     // ponytail: 一次查出所有书的标记再按 bookID 过滤。个人书库量级很小，
     // 省掉为了 @Query 谓词专门写一个 init；哪天标记上千条再换成带谓词的查询
@@ -65,7 +68,7 @@ struct EpubReaderView: View {
                                restoreRatio: $restoreRatio,
                                restoreOffset: $restoreOffset,
                                currentRatio: $currentRatio,
-                               speakParagraph: speech.state == .idle ? nil : speech.paragraphIndex,
+                               speakText: speech.state == .idle ? nil : speech.currentParagraph,
                                highlightsJSON: highlightsJSON,
                                pendingScroll: $pendingScroll,
                                commitSignal: commitSignal,
@@ -79,6 +82,10 @@ struct EpubReaderView: View {
                                onTapHighlight: { id in tappedMark = marks.first { $0.domID == id } },
                                onTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } },
                                onEdge: { forward in turn(forward ? 1 : -1) },
+                               onReachEnd: {
+                                   // 自动滚动到章末：还有下一章就接着滚，最后一章就停下
+                                   if chapter < epub.chapters.count - 1 { turn(1) } else { autoScrolling = false }
+                               },
                                onReadingPosition: { ratio, offset, preview in
                                    currentRatio = ratio
                                    if offset >= 0 {
@@ -102,10 +109,7 @@ struct EpubReaderView: View {
                                        speech.speak(paragraphs: paras, rateMultiplier: speechRateMultiplier)
                                    }
                                    #endif
-                                   // 章节切换时（自动翻章或用户手动翻页）如果朗读还在进行，接着念新章节
-                                   if speech.state != .idle {
-                                       speech.speak(paragraphs: paras, rateMultiplier: speechRateMultiplier)
-                                   }
+                                   // 换章时朗读的接续在 turn/jump 里用 Swift 侧取的段落做（后台 WebView 不加载），这里不再重启朗读
                                })
                 .ignoresSafeArea(edges: .bottom)
                 .id(chapter)
@@ -126,6 +130,8 @@ struct EpubReaderView: View {
                 if hasSelection { highlightButton.transition(.scale.combined(with: .opacity)) }
                 if speech.state != .idle {
                     speechBar.transition(.opacity)
+                } else if autoScrolling {
+                    autoScrollBar.transition(.opacity)
                 } else if showChrome {
                     bottomBar.transition(.opacity)
                 }
@@ -134,9 +140,16 @@ struct EpubReaderView: View {
         .statusBarHidden(!showChrome)
         .toolbar(.hidden, for: .navigationBar)
         .tint(Color.accentColor)
+        // 夜间背景时工具栏、弹窗也跟着变暗，不然半夜一点屏幕就是一条白光
+        .preferredColorScheme(theme.isDark ? .dark : nil)
         .task { await load() }
-        .onDisappear { rateApplyTask?.cancel(); speech.stop(); save() }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { speech.stop() } }
+        .onDisappear {
+            rateApplyTask?.cancel(); speech.stop(); save()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        // 朗读、自动滚动时手不碰屏幕，系统几十秒就会锁屏把它打断
+        .onChange(of: keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+        .onChange(of: chapter) { _, _ in speech.nowPlayingSubtitle = epub?.chapters[safe: chapter]?.title ?? "" }
         .onChange(of: speechRateMultiplier) { _, rate in
             // 设置面板里的语速是连续滑块，从 0.5 拖到 2.0 会连续触发十几次；
             // 改语速要把整章重新入队，每一步都应用就会听到朗读一顿一顿地重启。
@@ -323,9 +336,19 @@ struct EpubReaderView: View {
                 .disabled(chapter == 0)
                 .accessibilityLabel(Text("Previous Section"))
                 Slider(value: Binding(
-                    get: { Double(chapter) },
-                    set: { jump(to: Int($0.rounded())) }
-                ), in: 0...Double(max((epub?.chapters.count ?? 1) - 1, 1)), step: 1)
+                    get: { sliderTarget ?? Double(chapter) },
+                    set: { value in
+                        // 拖动中只记目标；VoiceOver 增减不会触发 onEditingChanged，直接跳
+                        if sliderTarget != nil { sliderTarget = value } else { jump(to: Int(value.rounded())) }
+                    }
+                ), in: 0...Double(max((epub?.chapters.count ?? 1) - 1, 1)), step: 1) { editing in
+                    if editing {
+                        sliderTarget = Double(chapter)
+                    } else if let target = sliderTarget {
+                        sliderTarget = nil
+                        jump(to: Int(target.rounded()))
+                    }
+                }
                 .tint(Color.accentColor)
                 .accessibilityLabel(Text("Contents"))
                 Button { turn(1) } label: {
@@ -353,6 +376,9 @@ struct EpubReaderView: View {
 
     /// 「第 1/3 节 · 12% · 还剩 5 分钟」
     private var statusLine: String {
+        if let target = sliderTarget, let title = epub?.chapters[safe: Int(target.rounded())]?.title {
+            return title
+        }
         var parts = [String(format: String(localized: "Section %d of %d · %d%%"),
                             chapter + 1, epub?.chapters.count ?? 1, Int(progressNow * 100))]
         if let t = timeLeftText { parts.append(t) }
@@ -421,20 +447,72 @@ struct EpubReaderView: View {
         .background(.bar)
     }
 
+    /// 自动滚动中的控制条：停止、减速、加速。工具栏收起时也一直在，不用再去「更多」菜单里找
+    private var autoScrollBar: some View {
+        HStack(spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { autoScrolling = false }
+            } label: {
+                Image(systemName: "stop.fill")
+                    .foregroundStyle(Color.accentColor)
+                    .font(.system(size: 20))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Stop Auto-Scroll"))
+
+            Text("Auto-Scroll")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button { autoScrollSpeed = max(0.5, autoScrollSpeed - 0.25) } label: {
+                Image(systemName: "minus")
+                    .foregroundStyle(autoScrollSpeed <= 0.5 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(autoScrollSpeed <= 0.5)
+            .accessibilityLabel(Text("Decrease Speed"))
+
+            Text(String(format: String(localized: "%.2fx"), autoScrollSpeed))
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 44)
+
+            Button { autoScrollSpeed = min(3.0, autoScrollSpeed + 0.25) } label: {
+                Image(systemName: "plus")
+                    .foregroundStyle(autoScrollSpeed >= 3.0 ? Color.secondary.opacity(0.4) : Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(autoScrollSpeed >= 3.0)
+            .accessibilityLabel(Text("Increase Speed"))
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
     private var tocSheet: some View {
         NavigationStack {
-            List(Array((epub?.chapters ?? []).enumerated()), id: \.offset) { i, c in
-                Button {
-                    jump(to: i)
-                    showTOC = false
-                } label: {
-                    HStack {
-                        Text(c.title).lineLimit(2)
-                        Spacer()
-                        if i == chapter { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            ScrollViewReader { proxy in
+                List(Array((epub?.chapters ?? []).enumerated()), id: \.offset) { i, c in
+                    Button {
+                        jump(to: i)
+                        showTOC = false
+                    } label: {
+                        HStack {
+                            Text(c.title).lineLimit(2)
+                            Spacer()
+                            if i == chapter { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }
                     }
+                    .foregroundStyle(i == chapter ? Color.accentColor : Color.primary)
                 }
-                .foregroundStyle(i == chapter ? Color.accentColor : Color.primary)
+                // 一百多章的书，打开目录直接停在当前章，不用自己往下翻找
+                .onAppear { proxy.scrollTo(chapter, anchor: .center) }
             }
             .navigationTitle("Contents")
             .navigationBarTitleDisplayMode(.inline)
@@ -468,11 +546,12 @@ struct EpubReaderView: View {
         // 一章念完：还有下一章就接着翻页往下念，已经是最后一章就彻底停下
         speech.onFinishChapter = {
             if let epub, chapter < epub.chapters.count - 1 {
-                turn(1)
+                turn(1)   // turn 里会接着念新的一章
             } else {
                 speech.stop()
             }
         }
+        speech.nowPlayingTitle = book.title
         let url = book.fileURL
         let cache = book.cacheDir
         let start = book.chapterIndex
@@ -487,6 +566,7 @@ struct EpubReaderView: View {
             epub = parsed
             book.totalUnits = parsed.chapters.count
             chapter = min(max(start, 0), max(parsed.chapters.count - 1, 0))
+            speech.nowPlayingSubtitle = parsed.chapters[safe: chapter]?.title ?? ""
             restoreRatio = ratio
             restoreOffset = offset
             currentOffset = offset
@@ -529,6 +609,7 @@ struct EpubReaderView: View {
         chapterParagraphs = []   // 新章节段落还没到，别让朗读读到上一章的旧文本
         chapterParagraphOffsets = []
         save()
+        continueSpeechInNewChapter()
     }
 
     private func jump(to index: Int) {
@@ -543,6 +624,32 @@ struct EpubReaderView: View {
         chapterParagraphs = []
         chapterParagraphOffsets = []
         save()
+        continueSpeechInNewChapter()
+    }
+
+    /// 正在朗读时换了章（念完自动翻章，或者手动翻章/跳目录），接着念新章节。
+    /// 段落直接从章节文件里取，不等 WebView：锁屏时 WebView 被挂起，等它就断了
+    private func continueSpeechInNewChapter() {
+        guard speech.state != .idle, let url = epub?.chapters[safe: chapter]?.url else { return }
+        let rate = speechRateMultiplier
+        Task {
+            let paras = await Task.detached(priority: .userInitiated) { () -> [String] in
+                guard let data = try? Data(contentsOf: url) else { return [] }
+                return Epub.paragraphs(from: TextEncoding.decode(data))
+            }.value
+            guard speech.state != .idle, epub?.chapters[safe: chapter]?.url == url else { return }
+            // 后台时视图不一定刷新，锁屏章节名在这里直接改
+            speech.nowPlayingSubtitle = epub?.chapters[safe: chapter]?.title ?? ""
+            let wasPaused = speech.state == .paused
+            if !paras.isEmpty {
+                speech.speak(paragraphs: paras, rateMultiplier: rate)
+                if wasPaused { speech.pause() }   // 暂停中手动翻章，到新章也保持暂停
+            } else if let epub, chapter < epub.chapters.count - 1 {
+                turn(1)          // 纯图片章节没字可念，跳过
+            } else {
+                speech.stop()
+            }
+        }
     }
 
     private func save() {
@@ -556,6 +663,7 @@ struct EpubReaderView: View {
     private func toggleSpeech() {
         withAnimation(.easeInOut(duration: 0.2)) {
             if speech.state == .idle {
+                autoScrolling = false   // 两个都开会抢着滚页面、各自翻章
                 let start = speechStartIndex()
                 speech.speak(paragraphs: chapterParagraphs, startIndex: start, rateMultiplier: speechRateMultiplier)
             } else {
@@ -640,6 +748,7 @@ struct EpubReaderView: View {
             chapterReady = false
             chapterParagraphs = []
             chapterParagraphOffsets = []
+            continueSpeechInNewChapter()
         }
         pendingScroll = mark.isBookmark
             ? (mark.bookmarkOffset >= 0 ? .offset(mark.bookmarkOffset) : .ratio(mark.scrollRatio))
@@ -679,7 +788,11 @@ struct EpubReaderView: View {
           word-wrap: break-word;
           -webkit-hyphens: auto;
         }
-        p, div, span, li { color: \(theme.foreground) !important; line-height: \(lineHeight) !important; }
+        p, div, span, li { line-height: \(lineHeight) !important; }
+        /* 书自带的字色和底色（灰底块、黑字）会盖过阅读主题，夜间模式下看不清。
+           统一交给主题接管；<mark> 是我们自己的划线和搜索闪烁，不能动 */
+        body *:not(mark):not(a) { color: \(theme.foreground) !important; }
+        body *:not(mark):not(img):not(svg):not(image) { background-color: transparent !important; background-image: none !important; }
         p { margin: 0 0 1.15em 0 !important; }
         h1, h2, h3, h4, h5 {
           color: \(theme.foreground) !important;
@@ -722,7 +835,7 @@ private struct ChapterWebView: UIViewRepresentable {
     @Binding var restoreRatio: Double
     @Binding var restoreOffset: Int
     @Binding var currentRatio: Double
-    let speakParagraph: Int?
+    let speakText: String?
     let highlightsJSON: String
     @Binding var pendingScroll: ScrollTarget?
     let commitSignal: Int
@@ -734,6 +847,7 @@ private struct ChapterWebView: UIViewRepresentable {
     let onTapHighlight: (String) -> Void
     let onTap: () -> Void
     let onEdge: (Bool) -> Void
+    let onReachEnd: () -> Void
     let onReadingPosition: (Double, Int, String) -> Void
     let onChapterReady: () -> Void
     let onParagraphs: ([String], [Int]) -> Void
@@ -787,9 +901,10 @@ private struct ChapterWebView: UIViewRepresentable {
         } else if context.coordinator.appliedCSS != css {
             context.coordinator.applyCSS()
         }
-        if let speakParagraph, context.coordinator.lastSpokenParagraph != speakParagraph {
-            context.coordinator.lastSpokenParagraph = speakParagraph
-            context.coordinator.scrollToParagraph(speakParagraph)
+        // 页面没加载完就滚会落空，等 didFinish 之后的下一次刷新再跟
+        if let speakText, context.coordinator.pageReady, context.coordinator.lastSpokenParagraph != speakText {
+            context.coordinator.lastSpokenParagraph = speakText
+            context.coordinator.scrollToParagraph(speakText)
         }
         if context.coordinator.appliedHighlights != highlightsJSON {
             context.coordinator.syncHighlights()
@@ -828,7 +943,10 @@ private struct ChapterWebView: UIViewRepresentable {
         var appliedHighlights: String?
         var didRestore = false
         var pageReady = false
-        var lastSpokenParagraph: Int?
+        var lastSpokenParagraph: String?
+        /// 自动滚动到底以后再停留多少拍才翻下一章（每拍 50ms），给读者把最后几行看完
+        var bottomTicks = 0
+        var lastAutoScrollY: CGFloat = -1
         var lastCommitSignal = 0
         var lastAutoScrollTick = 0
         var lastSearchJump: SearchJump?
@@ -884,6 +1002,22 @@ private struct ChapterWebView: UIViewRepresentable {
         /// 自动滚动一小步。1.0 倍 ≈ 每 50ms 挪 1.2pt，差不多是舒服的默读速度
         func autoScrollStep(_ multiplier: Double) {
             guard let web, pageReady, didRestore else { return }
+            // 不按 contentSize 算到底没有：安全区留白会让最大偏移量对不上。
+            // 上一步滚完位置没变，就说明滚不动了
+            let y = web.scrollView.contentOffset.y
+            if abs(y - lastAutoScrollY) < 0.25 {
+                bottomTicks += 1
+                // 停 1.5 秒再翻章，给读者看完最后几行。这里是在 updateUIView 里被调的，
+                // 当场改 SwiftUI 状态会被丢掉，挪到下一轮
+                if bottomTicks == 30 {
+                    bottomTicks = 0
+                    lastAutoScrollY = -1
+                    DispatchQueue.main.async { self.parent.onReachEnd() }
+                }
+            } else {
+                bottomTicks = 0
+            }
+            lastAutoScrollY = y
             let step = 1.2 * multiplier
             web.evaluateJavaScript("if (!window.__readingPosition?.restoring) window.scrollBy(0, \(step));", in: nil, in: .defaultClient)
         }
@@ -1007,11 +1141,29 @@ private struct ChapterWebView: UIViewRepresentable {
             }
         }
 
-        /// 朗读滚动跟随：找不到对应编号的元素就算了，不是致命错误，直接跳过
-        func scrollToParagraph(_ index: Int) {
-            guard let web else { return }
+        /// 朗读滚动跟随：按段落文字找元素（段落可能来自 Swift 侧解析，编号跟页面对不上）。
+        /// 从上次找到的位置往后找，重复的段落不会跳回开头；找不到就算了，不是致命错误
+        func scrollToParagraph(_ text: String) {
+            guard let web, let data = try? JSONSerialization.data(withJSONObject: [text]),
+                  let json = String(data: data, encoding: .utf8) else { return }
             cancelScrollRestoration()
-            let js = "var e=document.querySelector('[data-sp-idx=\"\(index)\"]');if(e){e.scrollIntoView({block:'center',behavior:'smooth'});}"
+            let js = """
+            (function(t){
+              // 两边都去掉空白再比：Swift 侧去标签时 <em> 这类行内标签会变成空格，页面文字里没有
+              var key = t.replace(/\\s+/g,'').slice(0, 24); if (!key) return;
+              var sel = 'p,div,h1,h2,h3,h4,h5,h6,li,blockquote', all = document.querySelectorAll(sel), n = all.length;
+              var start = window.__spLast || 0;
+              for (var k = 0; k < n; k++) {
+                var i = (start + k) % n, el = all[i];
+                if (el.querySelector(sel)) continue;
+                if ((el.textContent || '').replace(/\\s+/g,'').indexOf(key) === 0) {
+                  window.__spLast = i + 1;
+                  el.scrollIntoView({block:'center', behavior:'smooth'});
+                  return;
+                }
+              }
+            })(\(json)[0]);
+            """
             web.evaluateJavaScript(js)
         }
 
@@ -1076,13 +1228,33 @@ private struct ChapterWebView: UIViewRepresentable {
                     return
                 }
                 if point.x < w * 0.25 {
-                    self.parent.onEdge(false)
+                    self.page(forward: false)
                 } else if point.x > w * 0.75 {
-                    self.parent.onEdge(true)
+                    self.page(forward: true)
                 } else {
                     self.parent.onTap()
                 }
             }
+        }
+
+        /// 点左右边缘翻一屏（留一点上一屏的字接上文），翻到章首/章末再换章。
+        /// 原来点边缘直接跳整章，随手一点就丢了读到的位置
+        private func page(forward: Bool) {
+            guard let web else { return }
+            let sv = web.scrollView
+            let maxY = max(sv.contentSize.height - sv.bounds.height, 0)
+            let y = sv.contentOffset.y
+            if forward ? y >= maxY - 2 : y <= 2 {
+                parent.onEdge(forward)
+                return
+            }
+            cancelScrollRestoration()
+            let step = sv.bounds.height * 0.88
+            sv.setContentOffset(CGPoint(x: 0, y: min(max(y + (forward ? step : -step), 0), maxY)), animated: true)
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            snapshotPosition()
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer,

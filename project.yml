@@ -35,6 +35,9 @@ targets:
         # 电脑用「访达 - 文件共享」能直接把书拖进来
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # 朗读要能锁屏、切到别的 App 继续念（听书）
+        UIBackgroundModes:
+          - audio
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

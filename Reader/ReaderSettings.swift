@@ -105,6 +105,48 @@ struct ReaderSettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Background") {
+                    HStack(spacing: 14) {
+                        ForEach(ReadTheme.allCases) { t in
+                            let selected = themeRaw == t.rawValue
+                            Button {
+                                themeRaw = t.rawValue
+                            } label: {
+                                VStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(t.bgColor)
+                                        .frame(height: 52)
+                                        .overlay(
+                                            Text("Aa")
+                                                .font(.system(size: 18, weight: .medium))
+                                                .foregroundStyle(t.fgColor)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(selected ? Color.accentColor : Color.gray.opacity(0.25),
+                                                        lineWidth: selected ? 2.5 : 1)
+                                        )
+                                        .overlay(alignment: .topTrailing) {
+                                            if selected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .symbolRenderingMode(.palette)
+                                                    .foregroundStyle(.white, Color.accentColor)
+                                                    .font(.system(size: 16))
+                                                    .padding(3)
+                                                    .background(t.bgColor, in: Circle())
+                                                    .offset(x: 6, y: -6)
+                                            }
+                                        }
+                                    Text(t.name).font(.caption2).foregroundStyle(.secondary)
+                                }
+                                .frame(minWidth: 44, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? [.isSelected] : [])
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
                 Section("Font Size") {
                     HStack {
                         Text("A").font(.footnote)
@@ -153,55 +195,13 @@ struct ReaderSettingsSheet: View {
 
                 // 原来语速只在「正在朗读」的控制条上才有，没开始念之前没法预调，
                 // 而设置入口的说明里又写了能调朗读，对不上
-                Section("Speed") {
+                Section("Read Aloud") {   // 原来只写「速度」，看不出是朗读的速度
                     Slider(value: $speechRate, in: 0.5...2.0, step: 0.1)
                         .accessibilityLabel(Text("Speed"))
                     Text(String(format: String(localized: "%.2fx"), speechRate))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
-                Section("Background") {
-                    HStack(spacing: 14) {
-                        ForEach(ReadTheme.allCases) { t in
-                            let selected = themeRaw == t.rawValue
-                            Button {
-                                themeRaw = t.rawValue
-                            } label: {
-                                VStack(spacing: 6) {
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(t.bgColor)
-                                        .frame(height: 52)
-                                        .overlay(
-                                            Text("Aa")
-                                                .font(.system(size: 18, weight: .medium))
-                                                .foregroundStyle(t.fgColor)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(selected ? Color.accentColor : Color.gray.opacity(0.25),
-                                                        lineWidth: selected ? 2.5 : 1)
-                                        )
-                                        .overlay(alignment: .topTrailing) {
-                                            if selected {
-                                                Image(systemName: "checkmark.circle.fill")
-                                                    .symbolRenderingMode(.palette)
-                                                    .foregroundStyle(.white, Color.accentColor)
-                                                    .font(.system(size: 16))
-                                                    .padding(3)
-                                                    .background(t.bgColor, in: Circle())
-                                                    .offset(x: 6, y: -6)
-                                            }
-                                        }
-                                    Text(t.name).font(.caption2).foregroundStyle(.secondary)
-                                }
-                                .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? [.isSelected] : [])
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
             }
             .navigationTitle("Reading Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -212,5 +212,8 @@ struct ReaderSettingsSheet: View {
             }
         }
         .tint(Color.accentColor)
+        // 半屏弹出，改字号、背景时能直接看到正文的变化；要看全部选项再往上拉
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     }
 }
