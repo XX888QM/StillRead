@@ -32,9 +32,14 @@ struct Epub {
     static func open(fileURL: URL, cacheDir: URL, title: String = "") throws -> Epub {
         let fm = FileManager.default
         let marker = cacheDir.appendingPathComponent(".ok")
+        let isTXT = fileURL.pathExtension.lowercased() == "txt"
+        // 老版本按错编码转出来的 TXT 缓存里已经是乱码了，没有新标记就重转一次
+        if isTXT, !fm.fileExists(atPath: cacheDir.appendingPathComponent(utf8Marker).path) {
+            try? fm.removeItem(at: marker)
+        }
         if !fm.fileExists(atPath: marker.path) {
             try? fm.removeItem(at: cacheDir)
-            if fileURL.pathExtension.lowercased() == "txt" {
+            if isTXT {
                 let name = title.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : title
                 try TextBook.build(from: fileURL, into: cacheDir, title: name)
             } else {
@@ -42,7 +47,28 @@ struct Epub {
                 fm.createFile(atPath: marker.path, contents: nil)
             }
         }
-        return try parse(root: cacheDir)
+        let epub = try parse(root: cacheDir)
+        normalizeEncoding(of: epub.chapters, in: cacheDir)
+        return epub
+    }
+
+    /// 章节已统一成 UTF-8 的标记。老缓存没有它，下次打开会补转一次，已经乱码的书不用重新导入
+    static let utf8Marker = ".utf8"
+
+    /// 章节统一转成 UTF-8 并写明编码。.html 章节常常不写 charset，中文系统下 WebView
+    /// 会默认按 GBK 读，UTF-8 正文就整页乱码；也有书声明 gb2312、实际存的是 UTF-8。
+    /// 按字节判断真实编码再转，只转一次
+    private static func normalizeEncoding(of chapters: [Chapter], in root: URL) {
+        let fm = FileManager.default
+        let marker = root.appendingPathComponent(utf8Marker)
+        guard !fm.fileExists(atPath: marker.path) else { return }
+        for url in Set(chapters.map(\.url)) {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            let html = TextEncoding.decode(data, declared: TextEncoding.declaredCharset(in: data))
+            let fixed = Data(TextEncoding.declaringUTF8(html).utf8)
+            if fixed != data { try? fixed.write(to: url, options: .atomic) }
+        }
+        fm.createFile(atPath: marker.path, contents: nil)
     }
 
     static func parse(root: URL) throws -> Epub {

@@ -197,4 +197,74 @@ if let cd = bombBytes.range(of: Data([0x50, 0x4b, 0x01, 0x02])) {
     }
 }
 
-print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护")
+// MARK: 章节编码统一成 UTF-8（中文系统下 WebView 会把没写 charset 的 .html 当 GBK 读）
+let encSrc = tmp.appendingPathComponent("encsrc")
+let sample = "1992年春天开始，测试编码。"
+func encWrite(_ rel: String, _ data: Data) throws {
+    let url = encSrc.appendingPathComponent(rel)
+    try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: url)
+}
+try encWrite("mimetype", Data("application/epub+zip".utf8))
+try encWrite("META-INF/container.xml", Data("""
+<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+""".utf8))
+try encWrite("c.opf", Data("""
+<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>编码</dc:title></metadata><manifest>
+<item id="a" href="a.html" media-type="application/xhtml+xml"/>
+<item id="b" href="b.xhtml" media-type="application/xhtml+xml"/>
+<item id="c" href="c.html" media-type="application/xhtml+xml"/>
+</manifest><spine><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>
+""".utf8))
+// a：用户截图那种，.html 不写编码、存的 UTF-8
+try encWrite("a.html", Data("<!DOCTYPE html><html><head><title>a</title></head><body><p>\(sample)</p></body></html>".utf8))
+// b：声明 gb2312，实际存 UTF-8
+try encWrite("b.xhtml", Data("<?xml version=\"1.0\" encoding=\"gb2312\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>\(sample)</p></body></html>".utf8))
+// c：真 GBK，声明也是 gbk
+try encWrite("c.html", "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=gbk\"/></head><body><p>\(sample)</p></body></html>"
+    .data(using: TextEncoding.gb18030)!)
+let encEpub = tmp.appendingPathComponent("enc.epub")
+let encZip = Process()
+encZip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+encZip.currentDirectoryURL = encSrc
+encZip.arguments = ["-qrX", encEpub.path, "."]
+try encZip.run()
+encZip.waitUntilExit()
+let encCache = tmp.appendingPathComponent("enccache")
+func checkUTF8Chapters(_ book: Epub, _ label: String) throws {
+    for ch in book.chapters {
+        let html = try String(contentsOf: ch.url, encoding: .utf8)   // 必须是合法 UTF-8
+        assert(html.contains(sample), "\(label)：\(ch.url.lastPathComponent) 正文没按正确编码转出来")
+        assert(html.contains(#"<meta charset="utf-8"/>"#), "\(label)：\(ch.url.lastPathComponent) 没写 utf-8 声明")
+        assert(!html.lowercased().contains("gb2312") && !html.lowercased().contains("charset=gbk"),
+               "\(label)：\(ch.url.lastPathComponent) 旧的 GBK 声明没去掉")
+    }
+}
+let encBook = try Epub.open(fileURL: encEpub, cacheDir: encCache)
+try checkUTF8Chapters(encBook, "新导入")
+let aHTML = try String(contentsOf: encBook.chapters[0].url, encoding: .utf8)
+assert(aHTML.hasPrefix("<!DOCTYPE html>"), "meta 不能插到 DOCTYPE 前面")
+assert(!Epub.search("春天", in: encBook.chapters).isEmpty, "转码后应该能搜到中文")
+// 老版本留下的缓存：解过包但没转码、没有 .utf8 标记，下次打开要自动修好
+let oldCache = tmp.appendingPathComponent("oldcache")
+try Zip.extract(encEpub, to: oldCache)
+fm.createFile(atPath: oldCache.appendingPathComponent(".ok").path, contents: nil)
+try checkUTF8Chapters(try Epub.open(fileURL: encEpub, cacheDir: oldCache), "老缓存")
+
+// TXT：整体 UTF-8、中间夹一个坏字节，不能整篇被当成 GBK 读成乱码
+let badTxt = tmp.appendingPathComponent("bad.txt")
+var badBytes = Data(String(repeating: sample + "\n", count: 20).utf8)
+badBytes.insert(0xFF, at: badBytes.count / 2)
+try badBytes.write(to: badTxt)
+let badBook = try Epub.open(fileURL: badTxt, cacheDir: tmp.appendingPathComponent("badtxt"), title: "坏字节")
+let badText = try String(contentsOf: badBook.chapters[0].url, encoding: .utf8)
+assert(badText.contains(sample), "夹坏字节的 UTF-8 TXT 读成乱码了")
+// 老版本转出来的 TXT 缓存（没有 .utf8 标记）要重转
+let staleTxtCache = tmp.appendingPathComponent("badtxt")
+try fm.removeItem(at: staleTxtCache.appendingPathComponent(Epub.utf8Marker))
+try "旧乱码".write(to: badBook.chapters[0].url, atomically: true, encoding: .utf8)
+let rebuilt = try Epub.open(fileURL: badTxt, cacheDir: staleTxtCache, title: "坏字节")
+let rebuiltText = try String(contentsOf: rebuilt.chapters[0].url, encoding: .utf8)
+assert(rebuiltText.contains(sample), "老 TXT 缓存没重转")
+
+print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8")
