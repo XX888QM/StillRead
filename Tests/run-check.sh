@@ -41,3 +41,7 @@ swiftc -Onone -o "$RECOVERY_BIN" Reader/Book.swift Reader/Highlight.swift Reader
 RESTORE_RECOVERY_BIN="${TMPDIR:-/tmp}/reader-restore-recovery-check"
 swiftc -Onone -o "$RESTORE_RECOVERY_BIN" Reader/Book.swift Reader/Highlight.swift Reader/RestoreRecovery.swift Tests/RestoreRecoveryCheck.swift
 "$RESTORE_RECOVERY_BIN"
+
+POSITION_BIN="/tmp/reader-position-check"
+swiftc -Onone -o "$POSITION_BIN" Reader/ReadingPosition.swift Tests/ReadingPositionCheck.swift
+"$POSITION_BIN"

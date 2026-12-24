@@ -101,9 +101,13 @@ let readingPositionUserScript = #"""
     }
     return false;
   }
+  function progress() {
+    var max = document.documentElement.scrollHeight - innerHeight;
+    return max <= 1 || max - scrollY <= 24 ? 1 : Math.max(0, Math.min(1, scrollY / max));
+  }
   function report() {
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.position) {
-      window.webkit.messageHandlers.position.postMessage({ kind: 'positionRestored', ratio: Math.max(0, Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))) });
+      window.webkit.messageHandlers.position.postMessage({ kind: 'positionRestored', ratio: progress(), fits: document.documentElement.scrollHeight - innerHeight <= 1 });
     }
   }
   function snapshot(captureNow) {
@@ -112,7 +116,7 @@ let readingPositionUserScript = #"""
     if (anchor && anchor.top) { var top = textNodeAt(0); node = top && top.node; offset = top && top.offset; }
     var position = node ? textOffset(node, offset) : -1;
     return {
-      ratio: Math.max(0, Math.min(1, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight))),
+      ratio: progress(),
       offset: position,
       preview: position >= 0 ? previewAt(node, offset) : ''
     };
@@ -130,7 +134,7 @@ let readingPositionUserScript = #"""
     api.restoring = true;
     frame = requestAnimationFrame(function () {
       frame = requestAnimationFrame(function () {
-        var initial = anchor && anchor.ratio !== undefined;
+        var initial = anchor && (anchor.ratio !== undefined || anchor.once);
         var restored = restore();
         api.restoring = false;
         capturedY = scrollY;
@@ -146,6 +150,7 @@ let readingPositionUserScript = #"""
     anchor = Number.isFinite(offset) && offset >= 0 ? { textOffset: Math.floor(offset), fallbackRatio: safeRatio } : { ratio: safeRatio };
     schedule();
   };
+  api.reflow = schedule;
   api.capture = capture;
   api.snapshot = function () { return snapshot(true); };
   api.scrollToOffset = function (offset) {
@@ -154,6 +159,13 @@ let readingPositionUserScript = #"""
     var r = charRect(point.node, point.offset);
     scrollTo(0, scrollY + r.top - Math.min(64, innerHeight / 4));
     capture(); reportSnapshot(false);
+    return true;
+  };
+  api.scrollToElement = function (id) {
+    var e = document.getElementById(id) || document.getElementsByName(id)[0];
+    if (!e) return false;
+    anchor = { element: e, fraction: 0, y: Math.min(64, innerHeight / 4), once: true };
+    schedule();
     return true;
   };
   api.cancel = function (event) {
@@ -190,3 +202,29 @@ let readingPositionUserScript = #"""
   frame = requestAnimationFrame(capture);
 })();
 """#
+
+struct AutoScrollPacer {
+    private var carry = 0.0
+    private var issued = false
+    private var lastY = -1.0
+    private(set) var stalledTicks = 0
+
+    mutating func step(y: Double, speed: Double) -> (pixels: Int, reachedEnd: Bool) {
+        var reachedEnd = false
+        if abs(y - lastY) >= 0.25 {
+            stalledTicks = 0
+        } else if issued || stalledTicks > 0 {
+            stalledTicks += 1
+            if stalledTicks == 30 {
+                stalledTicks = 0
+                reachedEnd = true
+            }
+        }
+        lastY = y
+        carry += 1.2 * speed
+        let pixels = Int(carry)
+        carry -= Double(pixels)
+        issued = pixels > 0
+        return (pixels, reachedEnd)
+    }
+}

@@ -72,8 +72,8 @@ enum BackupService {
         Paths.ensure()
         var sourceFiles: [(source: URL, entryName: String)] = []
         for book in books {
-            let values = try book.fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            guard let values = try? book.fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true else {
                 throw BackupError.missingBookFile(book.title.isEmpty ? book.fileURL.lastPathComponent : book.title)
             }
             guard let fileSize = values.fileSize, fileSize >= 0,
@@ -81,13 +81,10 @@ enum BackupService {
                 throw BackupError.archiveTooLarge
             }
             sourceFiles.append((book.fileURL, "books/\(archiveName(for: book.bookID, ext: book.ext))"))
-            if FileManager.default.fileExists(atPath: book.coverURL.path) {
-                let coverValues = try book.coverURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-                guard coverValues.isRegularFile == true, coverValues.isSymbolicLink != true,
-                      let coverSize = coverValues.fileSize, coverSize >= 0,
-                      coverSize <= 32 * 1024 * 1024, validCover(book.coverURL) else {
-                    throw BackupError.invalidBookFile(book.coverURL.lastPathComponent)
-                }
+            if let coverValues = try? book.coverURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+               coverValues.isRegularFile == true, coverValues.isSymbolicLink != true,
+               let coverSize = coverValues.fileSize, coverSize >= 0,
+               coverSize <= 32 * 1024 * 1024, validCover(book.coverURL) {
                 sourceFiles.append((book.coverURL, "covers/\(book.bookID).png"))
             }
         }
@@ -230,7 +227,8 @@ enum BackupService {
                 }
 
                 let book = Book(bookID: destinationID, title: record.title, author: record.author,
-                                ext: record.ext, totalUnits: record.totalUnits)
+                                ext: record.ext, totalUnits: record.totalUnits, textLayout: record.textLayout ?? 0)
+                book.textTitle = record.textTitle ?? ""
                 book.addedAt = record.addedAt
                 book.lastOpenedAt = record.lastOpenedAt
                 book.chapterIndex = record.chapterIndex
@@ -355,13 +353,16 @@ enum BackupService {
                   supportedExtensions.contains(book.ext),
                   book.title.count <= 1_000, book.author.count <= 1_000,
                   book.totalUnits > 0, book.totalUnits <= 1_000_000,
-                  book.chapterIndex >= 0, book.pdfPage >= 0,
+                  (0...1_000_000).contains(book.chapterIndex), (0...1_000_000).contains(book.pdfPage),
                   book.scrollRatio.isFinite, (0...1).contains(book.scrollRatio),
-                  (book.readingOffset ?? -1) >= -1 else { throw BackupError.malformed }
+                  (book.readingOffset ?? -1) >= -1,
+                  Book.textLayouts.contains(book.textLayout ?? 0),
+                  (book.textTitle ?? "").count <= 1_000 else { throw BackupError.malformed }
         }
         for mark in manifest.highlights {
             guard bookIDs.contains(mark.bookID), (mark.kind == "highlight" || mark.kind == "bookmark"),
-                  mark.chapterIndex >= 0, mark.pageIndex >= 0, mark.startOffset >= 0, mark.length >= 0,
+                  (0...1_000_000).contains(mark.chapterIndex), (0...1_000_000).contains(mark.pageIndex),
+                  mark.startOffset >= 0, mark.length >= 0,
                   mark.startOffset <= 50_000_000, mark.length <= 50_000_000,
                   mark.text.count <= 20_000, mark.scrollRatio.isFinite, (0...1).contains(mark.scrollRatio),
                   (mark.bookmarkOffset ?? -1) >= -1 else { throw BackupError.malformed }
@@ -392,13 +393,16 @@ enum BackupService {
                   supportedExtensions.contains(book.ext),
                   book.title.count <= 1_000, book.author.count <= 1_000,
                   book.totalUnits > 0, book.totalUnits <= 1_000_000,
-                  book.chapterIndex >= 0, book.pdfPage >= 0,
+                  (0...1_000_000).contains(book.chapterIndex), (0...1_000_000).contains(book.pdfPage),
                   book.scrollRatio.isFinite, (0...1).contains(book.scrollRatio),
-                  book.readingOffset >= -1 else { throw BackupError.invalidExportData }
+                  book.readingOffset >= -1,
+                  Book.textLayouts.contains(book.textLayout),
+                  book.textTitle.count <= 1_000 else { throw BackupError.invalidExportData }
         }
         for mark in highlights {
             guard bookIDs.contains(mark.bookID), (mark.kind == "highlight" || mark.kind == "bookmark"),
-                  mark.chapterIndex >= 0, mark.pageIndex >= 0, mark.startOffset >= 0, mark.length >= 0,
+                  (0...1_000_000).contains(mark.chapterIndex), (0...1_000_000).contains(mark.pageIndex),
+                  mark.startOffset >= 0, mark.length >= 0,
                   mark.startOffset <= 50_000_000, mark.length <= 50_000_000,
                   mark.text.count <= 20_000, mark.scrollRatio.isFinite, (0...1).contains(mark.scrollRatio),
                   mark.bookmarkOffset >= -1 else { throw BackupError.invalidExportData }
@@ -487,7 +491,7 @@ enum BackupService {
 private extension BackupService {
     struct Manifest: Codable {
         static let formatName = "stillread-backup"
-        static let currentVersion = 1
+        static let currentVersion = 2
         let format: String
         let version: Int
         let createdAt: Date
@@ -497,7 +501,7 @@ private extension BackupService {
 
         init(books: [BookRecord], highlights: [HighlightRecord], settings: SettingsRecord) {
             self.format = Self.formatName
-            self.version = Self.currentVersion
+            self.version = books.contains { $0.textLayout != nil || $0.textTitle != nil } ? Self.currentVersion : 1
             self.createdAt = Date()
             self.books = books
             self.highlights = highlights
@@ -517,6 +521,8 @@ private extension BackupService {
         let readingOffset: Int?
         let pdfPage: Int
         let totalUnits: Int
+        let textLayout: Int?
+        let textTitle: String?
 
         init(_ book: Book) {
             bookID = book.bookID
@@ -530,6 +536,8 @@ private extension BackupService {
             readingOffset = book.readingOffset >= 0 ? book.readingOffset : nil
             pdfPage = book.pdfPage
             totalUnits = book.totalUnits
+            textLayout = book.textLayout == 0 ? nil : book.textLayout
+            textTitle = book.textTitle.isEmpty ? nil : book.textTitle
         }
     }
 
@@ -569,40 +577,54 @@ private extension BackupService {
         let speechRate: Double?
         let margin: Double?
         let autoScrollSpeed: Double?
+        let followSystemDark: Bool?
+
+        private static let fontScaleRange = 0.8...2.0
+        private static let lineHeightRange = 1.2...2.4
+        private static let speechRateRange = 0.5...2.0
+        private static let marginRange = 12.0...60.0
+        private static let autoScrollSpeedRange = 0.5...3.0
 
         static var current: Self {
             let defaults = UserDefaults.standard
             return Self(theme: defaults.string(forKey: SettingsKey.theme),
-                        fontScale: defaults.object(forKey: SettingsKey.fontScale) as? Double,
-                        lineHeight: defaults.object(forKey: SettingsKey.lineHeight) as? Double,
+                        fontScale: clamped(defaults.object(forKey: SettingsKey.fontScale) as? Double, fontScaleRange),
+                        lineHeight: clamped(defaults.object(forKey: SettingsKey.lineHeight) as? Double, lineHeightRange),
                         fontName: defaults.string(forKey: SettingsKey.fontName),
-                        speechRate: defaults.object(forKey: SettingsKey.speechRate) as? Double,
-                        margin: defaults.object(forKey: SettingsKey.margin) as? Double,
-                        autoScrollSpeed: defaults.object(forKey: SettingsKey.autoScrollSpeed) as? Double)
+                        speechRate: clamped(defaults.object(forKey: SettingsKey.speechRate) as? Double, speechRateRange),
+                        margin: clamped(defaults.object(forKey: SettingsKey.margin) as? Double, marginRange),
+                        autoScrollSpeed: clamped(defaults.object(forKey: SettingsKey.autoScrollSpeed) as? Double, autoScrollSpeedRange),
+                        followSystemDark: defaults.object(forKey: SettingsKey.followSystemDark) as? Bool ?? true)
         }
 
         var isValid: Bool {
             (theme == nil || ReadTheme(rawValue: theme!) != nil) &&
             (fontName == nil || ReadFont(rawValue: fontName!) != nil) &&
-            inRange(fontScale, 0.8...2) && inRange(lineHeight, 1.2...2.4) &&
-            inRange(speechRate, 0.5...2) && inRange(margin, 12...60) &&
-            inRange(autoScrollSpeed, 0.5...3)
+            inRange(fontScale, Self.fontScaleRange) && inRange(lineHeight, Self.lineHeightRange) &&
+            inRange(speechRate, Self.speechRateRange) && inRange(margin, Self.marginRange) &&
+            inRange(autoScrollSpeed, Self.autoScrollSpeedRange)
         }
 
         func apply() {
             let defaults = UserDefaults.standard
             set(theme, SettingsKey.theme, defaults)
-            set(fontScale, SettingsKey.fontScale, defaults)
-            set(lineHeight, SettingsKey.lineHeight, defaults)
+            set(Self.clamped(fontScale, Self.fontScaleRange), SettingsKey.fontScale, defaults)
+            set(Self.clamped(lineHeight, Self.lineHeightRange), SettingsKey.lineHeight, defaults)
             set(fontName, SettingsKey.fontName, defaults)
-            set(speechRate, SettingsKey.speechRate, defaults)
-            set(margin, SettingsKey.margin, defaults)
-            set(autoScrollSpeed, SettingsKey.autoScrollSpeed, defaults)
+            set(Self.clamped(speechRate, Self.speechRateRange), SettingsKey.speechRate, defaults)
+            set(Self.clamped(margin, Self.marginRange), SettingsKey.margin, defaults)
+            set(Self.clamped(autoScrollSpeed, Self.autoScrollSpeedRange), SettingsKey.autoScrollSpeed, defaults)
+            if let followSystemDark { defaults.set(followSystemDark, forKey: SettingsKey.followSystemDark) }
         }
 
         private func inRange(_ value: Double?, _ range: ClosedRange<Double>) -> Bool {
             guard let value else { return true }
-            return value.isFinite && range.contains(value)
+            return value.isFinite && value >= range.lowerBound - 1e-6 && value <= range.upperBound + 1e-6
+        }
+
+        private static func clamped(_ value: Double?, _ range: ClosedRange<Double>) -> Double? {
+            guard let value, value.isFinite else { return value }
+            return min(max(value, range.lowerBound), range.upperBound)
         }
 
         private func set<T>(_ value: T?, _ key: String, _ defaults: UserDefaults) {

@@ -28,7 +28,9 @@ struct HighlightsView: View {
                     ContentUnavailableView {
                         Label("No Marks Yet", systemImage: "bookmark")
                     } description: {
-                        Text("Select text to highlight it, or tap the bookmark icon to save your spot.")
+                        if !isPDF {
+                            Text("Select text to highlight it, or tap the bookmark icon to save your spot.")
+                        }
                     }
                 } else {
                     List {

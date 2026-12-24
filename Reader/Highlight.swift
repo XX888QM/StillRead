@@ -86,6 +86,7 @@ enum HLColor: String, CaseIterable, Identifiable {
 enum ScrollTarget: Equatable {
     case ratio(Double)
     case offset(Int)
+    case anchor(String)
 }
 
 /// userContentController 会强引用 message handler，直接塞 Coordinator 就是循环引用。
@@ -199,12 +200,13 @@ let highlightUserScript = """
   };
 
   NS.hitTest = function (x, y) {
-    var e = document.elementFromPoint(x, y);
+    var e = document.elementFromPoint(x, y), id = '';
     while (e && e !== document.body) {
-      if (e.tagName === 'MARK' && e.getAttribute('data-hl-id')) return e.getAttribute('data-hl-id');
+      if (e.localName === 'a' && e.hasAttribute('href')) return '#link';
+      if (!id && e.localName === 'mark' && e.getAttribute('data-hl-id')) id = e.getAttribute('data-hl-id');
       e = e.parentElement;
     }
-    return '';
+    return id;
   };
 
   /// 把整章文本按"折叠连续空白"拼成一个串，同时记下每个字符对应的 DOM 位置。

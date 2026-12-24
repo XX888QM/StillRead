@@ -25,13 +25,17 @@ final class Book {
     var readingOffset: Int = -1
     var pdfPage: Int = 0             // PDF 读到第几页
     var totalUnits: Int = 1          // EPUB 章数 / PDF 页数
+    static let textLayouts = 0...1
+    var textLayout: Int = 0
+    var textTitle: String = ""
 
-    init(bookID: String, title: String, author: String, ext: String, totalUnits: Int) {
+    init(bookID: String, title: String, author: String, ext: String, totalUnits: Int, textLayout: Int = 0) {
         self.bookID = bookID
         self.title = title
         self.author = author
         self.ext = ext
         self.totalUnits = max(totalUnits, 1)
+        self.textLayout = textLayout
         self.addedAt = Date()
     }
 

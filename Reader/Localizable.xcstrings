@@ -5697,13 +5697,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下一节"
+            "value" : "下一章"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下一節"
+            "value" : "下一章"
           }
         }
       }
@@ -6707,13 +6707,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上一节"
+            "value" : "上一章"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "上一節"
+            "value" : "上一章"
           }
         }
       }
@@ -8531,13 +8531,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %d / %d 节 · %d%%"
+            "value" : "第 %d / %d 章 · %d%%"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %d / %d 節 · %d%%"
+            "value" : "第 %d / %d 章 · %d%%"
           }
         }
       }
@@ -8633,13 +8633,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %lld 节"
+            "value" : "第 %lld 章"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 %lld 節"
+            "value" : "第 %lld 章"
           }
         }
       }
@@ -9856,103 +9856,103 @@
         }
       }
     },
-    "Tap + in the top right to import an EPUB, PDF, or TXT file.\nYou can also drag books in from your computer via Finder file sharing." : {
+    "Tap + in the top right to import an EPUB, PDF, or TXT file.\nOr open a book file in another app, tap Share, and choose StillRead." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اضغط على زر + لاستيراد ملف EPUB أو PDF أو TXT.\nيمكنك أيضًا سحب الكتب من جهاز الكمبيوتر عبر مشاركة الملفات في Finder."
+            "value" : "اضغط على زر + لاستيراد ملف EPUB أو PDF أو TXT.\nأو افتح ملف كتاب في تطبيق آخر، اضغط على «مشاركة» ثم اختر StillRead."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tippe oben rechts auf +, um EPUB, PDF oder TXT zu importieren.\nDu kannst Bücher auch per Finder-Dateifreigabe von deinem Computer übertragen."
+            "value" : "Tippe oben rechts auf +, um EPUB, PDF oder TXT zu importieren.\nOder öffne eine Buchdatei in einer anderen App, tippe auf „Teilen“ und wähle StillRead."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca + arriba a la derecha para importar EPUB, PDF o TXT.\nTambién puedes arrastrar libros desde tu computadora mediante Compartir archivos de Finder."
+            "value" : "Toca + arriba a la derecha para importar EPUB, PDF o TXT.\nO abre un archivo de libro en otra app, toca Compartir y elige StillRead."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Touchez le + en haut à droite pour importer un EPUB, PDF ou TXT.\nVous pouvez aussi glisser des livres depuis votre ordinateur via le partage de fichiers du Finder."
+            "value" : "Touchez le + en haut à droite pour importer un EPUB, PDF ou TXT.\nOu ouvrez un fichier de livre dans une autre app, touchez Partager, puis choisissez StillRead."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ऊपर दाईं ओर + दबाकर EPUB, PDF या TXT इंपोर्ट करें।\nआप कंप्यूटर से Finder की फ़ाइल शेयरिंग के ज़रिए भी किताबें ला सकते हैं।"
+            "value" : "ऊपर दाईं ओर + दबाकर EPUB, PDF या TXT इंपोर्ट करें।\nया किसी दूसरे ऐप में किताब की फ़ाइल खोलें, शेयर पर टैप करें और StillRead चुनें।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ketuk + di kanan atas untuk mengimpor EPUB, PDF, atau TXT.\nAnda juga bisa menyeret buku dari komputer lewat File Sharing di Finder."
+            "value" : "Ketuk + di kanan atas untuk mengimpor EPUB, PDF, atau TXT.\nAtau buka file buku di app lain, ketuk Bagikan, lalu pilih StillRead."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tocca + in alto a destra per importare EPUB, PDF o TXT.\nPuoi anche trascinare i libri dal computer tramite la condivisione file del Finder."
+            "value" : "Tocca + in alto a destra per importare EPUB, PDF o TXT.\nOppure apri un file di libro in un'altra app, tocca Condividi e scegli StillRead."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "右上の＋をタップして EPUB、PDF、TXT を追加できます。\nパソコンからは Finder のファイル共有でも本を追加できます。"
+            "value" : "右上の＋をタップして EPUB、PDF、TXT を追加できます。\nほかのアプリで本のファイルを開き、「共有」から StillRead を選ぶこともできます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오른쪽 위의 ＋를 눌러 EPUB, PDF 또는 TXT를 가져오세요.\n컴퓨터의 Finder 파일 공유로도 책을 옮길 수 있어요."
+            "value" : "오른쪽 위의 ＋를 눌러 EPUB, PDF 또는 TXT를 가져오세요.\n또는 다른 앱에서 책 파일을 열고 공유를 탭한 다음 StillRead를 선택하세요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toque em + no canto superior direito para importar EPUB, PDF ou TXT.\nVocê também pode arrastar livros do computador pelo Compartilhamento de Arquivos do Finder."
+            "value" : "Toque em + no canto superior direito para importar EPUB, PDF ou TXT.\nOu abra um arquivo de livro em outro app, toque em Compartilhar e escolha StillRead."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нажмите + в правом верхнем углу, чтобы импортировать EPUB, PDF или TXT.\nТакже можно перетащить книги с компьютера через общий доступ к файлам в Finder."
+            "value" : "Нажмите + в правом верхнем углу, чтобы импортировать EPUB, PDF или TXT.\nИли откройте файл книги в другом приложении, нажмите «Поделиться» и выберите StillRead."
           }
         },
         "th" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "แตะ + ที่มุมขวาบนเพื่อนำเข้าไฟล์ EPUB, PDF หรือ TXT\nหรือจะลากไฟล์หนังสือจากคอมพิวเตอร์ผ่านการแชร์ไฟล์ของ Finder ก็ได้"
+            "value" : "แตะ + ที่มุมขวาบนเพื่อนำเข้าไฟล์ EPUB, PDF หรือ TXT\nหรือเปิดไฟล์หนังสือในแอปอื่น แตะแชร์ แล้วเลือก StillRead"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "EPUB, PDF veya TXT içe aktarmak için sağ üstteki + işaretine dokunun.\nBilgisayarınızdan Finder Dosya Paylaşımı ile de kitap sürükleyebilirsiniz."
+            "value" : "EPUB, PDF veya TXT içe aktarmak için sağ üstteki + işaretine dokunun.\nYa da başka bir uygulamada kitap dosyasını açın, Paylaş'a dokunun ve StillRead'i seçin."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chạm dấu + ở góc trên bên phải để nhập EPUB, PDF hoặc TXT.\nBạn cũng có thể kéo sách từ máy tính qua chia sẻ tệp của Finder."
+            "value" : "Chạm dấu + ở góc trên bên phải để nhập EPUB, PDF hoặc TXT.\nHoặc mở tệp sách trong ứng dụng khác, chạm Chia sẻ rồi chọn StillRead."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点右上角 ＋ 导入 EPUB、PDF 或 TXT\n也可以用电脑通过「访达 - 文件共享」把书拖进来"
+            "value" : "点右上角 ＋ 导入 EPUB、PDF 或 TXT\n也可以在微信、QQ 或「文件」里点开书，选「用其他应用打开」，再选 StillRead"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "點右上角的 ＋ 匯入 EPUB、PDF 或 TXT。\n也可以透過電腦「檔案共享」把書拖進來。"
+            "value" : "點右上角的 ＋ 匯入 EPUB、PDF 或 TXT。\n也可以在其他 App 或「檔案」裡點開書，選「分享」，再選 StillRead。"
           }
         }
       }
@@ -13902,6 +13902,208 @@
         }
       }
     },
+    "This book is protected by DRM and can't be opened." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الكتاب محمي بتقنية DRM ولا يمكن فتحه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Buch ist DRM-geschützt und kann nicht geöffnet werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este libro está protegido con DRM y no se puede abrir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce livre est protégé par DRM et ne peut pas être ouvert."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह किताब DRM से सुरक्षित है और इसे खोला नहीं जा सकता।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buku ini dilindungi DRM dan tidak dapat dibuka."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo libro è protetto da DRM e non può essere aperto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この本はDRMで保護されているため、開けません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 책은 DRM으로 보호되어 있어 열 수 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este livro é protegido por DRM e não pode ser aberto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта книга защищена DRM, и её нельзя открыть."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "หนังสือเล่มนี้มีการป้องกันด้วย DRM จึงไม่สามารถเปิดได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kitap DRM ile korunuyor ve açılamıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sách này được bảo vệ bằng DRM nên không thể mở."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这本书带有 DRM 版权保护，无法打开。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這本書帶有 DRM 版權保護，無法開啟。"
+          }
+        }
+      }
+    },
+    "This library contains invalid data and can't be backed up safely." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحتوي هذه المكتبة على بيانات غير صالحة ولا يمكن نسخها احتياطيًا بأمان."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Bibliothek enthält ungültige Daten und kann nicht sicher gesichert werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca contiene datos no válidos y no se puede respaldar de forma segura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette bibliothèque contient des données non valides et ne peut pas être sauvegardée en toute sécurité."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "इस लाइब्रेरी में अमान्य डेटा है और इसका सुरक्षित रूप से बैकअप नहीं लिया जा सकता।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perpustakaan ini berisi data yang tidak valid dan tidak dapat dicadangkan dengan aman."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa libreria contiene dati non validi e non può essere salvata in backup in modo sicuro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このライブラリには無効なデータが含まれているため、安全にバックアップできません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보관함에 잘못된 데이터가 있어 안전하게 백업할 수 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca contém dados inválidos e não pode ser salva em backup com segurança."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В этой библиотеке есть недопустимые данные, поэтому её нельзя безопасно сохранить в резервную копию."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "คลังหนังสือนี้มีข้อมูลที่ไม่ถูกต้อง จึงไม่สามารถสำรองข้อมูลได้อย่างปลอดภัย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kitaplık geçersiz veri içeriyor ve güvenli şekilde yedeklenemiyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thư viện này chứa dữ liệu không hợp lệ nên không thể sao lưu an toàn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此书库包含无效数据，无法安全备份。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此書庫包含無效資料，無法安全備份。"
+          }
+        }
+      }
+    },
     "This PDF appears to be scanned images, so its text cannot be searched." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13999,6 +14201,107 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個 PDF 似乎是掃描圖片，因此無法搜尋其中的文字。"
+          }
+        }
+      }
+    },
+    "This PDF is password-protected, so its text cannot be searched." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف PDF هذا محمي بكلمة مرور، لذلك لا يمكن البحث في نصه."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses PDF ist passwortgeschützt, daher kann sein Text nicht durchsucht werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este PDF está protegido con contraseña, por lo que no se puede buscar su texto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce PDF est protégé par un mot de passe, son texte ne peut donc pas être recherché."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "यह PDF पासवर्ड से सुरक्षित है, इसलिए इसके टेक्स्ट में खोज नहीं की जा सकती।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF ini dilindungi kata sandi, sehingga teksnya tidak dapat dicari."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo PDF è protetto da password, quindi il suo testo non può essere cercato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPDFはパスワードで保護されているため、テキストを検索できません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 PDF는 암호로 보호되어 있어 텍스트를 검색할 수 없습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este PDF é protegido por senha, então não é possível pesquisar seu texto."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Этот PDF защищён паролем, поэтому поиск по его тексту невозможен."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF นี้มีการป้องกันด้วยรหัสผ่าน จึงไม่สามารถค้นหาข้อความได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu PDF parola korumalı olduğundan metninde arama yapılamıyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF này được bảo vệ bằng mật khẩu nên không thể tìm kiếm văn bản."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 PDF 有密码保护，因此无法搜索其中的文字。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 PDF 有密碼保護，因此無法搜尋其中的文字。"
           }
         }
       }
@@ -16444,6 +16747,612 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有足夠的儲存空間可建立此備份。"
+          }
+        }
+      }
+    },
+    "Dark Mode Follows System" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الوضع الداكن يتبع النظام"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dunkelmodus folgt dem System"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modo oscuro sigue al sistema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le mode sombre suit le système"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "डार्क मोड सिस्टम के अनुसार"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode Gelap Mengikuti Sistem"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La modalità scura segue il sistema"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダークモードをシステムに合わせる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다크 모드 시스템 설정 따르기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo escuro segue o sistema"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тёмный режим как в системе"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "โหมดมืดตามระบบ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koyu Mod Sistemi İzlesin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chế độ tối theo hệ thống"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夜间模式跟随系统"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "夜間模式跟隨系統"
+          }
+        }
+      }
+    },
+    "Sleep Timer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مؤقت النوم"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleeptimer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporizador de sueño"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minuterie de sommeil"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "स्लीप टाइमर"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer Tidur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer di spegnimento"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スリープタイマー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "취침 타이머"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timer de sono"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Таймер сна"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ตั้งเวลาปิด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uyku Zamanlayıcısı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hẹn giờ tắt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定时关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "定時關閉"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إيقاف"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बंद"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mati"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disattivato"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выкл."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ปิด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapalı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tắt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉"
+          }
+        }
+      }
+    },
+    "Previous Paragraph" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الفقرة السابقة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorheriger Absatz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Párrafo anterior"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragraphe précédent"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "पिछला पैराग्राफ"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragraf Sebelumnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragrafo precedente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前の段落"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 단락"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parágrafo anterior"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Предыдущий абзац"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ย่อหน้าก่อนหน้า"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki Paragraf"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn trước"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一段"
+          }
+        }
+      }
+    },
+    "Next Paragraph" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الفقرة التالية"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächster Absatz"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Párrafo siguiente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragraphe suivant"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "अगला पैराग्राफ"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragraf Berikutnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paragrafo successivo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の段落"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 단락"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Próximo parágrafo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Следующий абзац"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ย่อหน้าถัดไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonraki Paragraf"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đoạn tiếp theo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一段"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一段"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تسمية"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renombrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "नाम बदलें"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ganti Nama"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rinomina"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を変更"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름 변경"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renomear"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переименовать"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "เปลี่ยนชื่อ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Adlandır"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đổi tên"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重命名"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名"
           }
         }
       }

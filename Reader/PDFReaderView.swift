@@ -6,6 +6,7 @@ struct PDFReaderView: View {
     let book: Book
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
 
     // ponytail: 一次查出所有书的标记再按 bookID 过滤。个人书库量级很小，
     // 省掉为了 @Query 谓词专门写一个 init；哪天标记上千条再换成带谓词的查询
@@ -21,6 +22,7 @@ struct PDFReaderView: View {
     @State private var searchState: PDFSearchState = .idle
     @State private var outline: [(title: String, page: Int)] = []
     @State private var document: PDFDocument?
+    @State private var loadFailed = false
 
     private var marks: [Highlight] { allMarks.filter { $0.bookID == book.bookID } }
 
@@ -33,9 +35,11 @@ struct PDFReaderView: View {
                            page: $page,
                            onTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } })
                     .ignoresSafeArea(edges: .bottom)
-            } else {
+            } else if loadFailed {
                 ContentUnavailableView("Can't Open This PDF", systemImage: "doc.richtext",
                                        description: Text("The file may be damaged or deleted."))
+            } else {
+                ProgressView().controlSize(.large)
             }
 
             if showChrome { chrome }
@@ -52,7 +56,20 @@ struct PDFReaderView: View {
                 ReadingLog.addMinute(context: context)
             }
         }
-        .onDisappear(perform: save)
+        .onDisappear {
+            save()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        .task(id: [page, showChrome ? 1 : 0, scenePhase == .active ? 1 : 0]) {
+            UIApplication.shared.isIdleTimerDisabled = true
+            try? await Task.sleep(for: .seconds(600))
+            if !Task.isCancelled { UIApplication.shared.isIdleTimerDisabled = false }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            save()
+            try? context.save()
+        }
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showMarks) {
             HighlightsView(bookID: book.bookID, chapterTitles: [], isPDF: true) { mark in
@@ -122,10 +139,13 @@ struct PDFReaderView: View {
             VStack(spacing: 6) {
                 Slider(value: Binding(
                     get: { Double(page) },
-                    set: { page = Int($0.rounded()) }
+                    set: { page = min(Int($0.rounded()), total - 1) }
                 ), in: 0...Double(max(total - 1, 1)), step: 1)
+                .disabled(total <= 1)
+                .accessibilityValue(Text(String(format: String(localized: "Page %d of %d"), page + 1, total)))
                 Text(String(format: String(localized: "Page %d of %d"), page + 1, total))
                     .font(.caption2).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal)
             .padding(.vertical, 10)
@@ -167,6 +187,9 @@ struct PDFReaderView: View {
                     if !result.isAvailable {
                         ContentUnavailableView("Can't Open This PDF", systemImage: "doc.richtext",
                                                description: Text("The file may be damaged or deleted."))
+                    } else if result.isLocked {
+                        ContentUnavailableView("No Searchable Text", systemImage: "lock.doc",
+                                               description: Text("This PDF is password-protected, so its text cannot be searched."))
                     } else if result.hits.isEmpty {
                         ContentUnavailableView(result.hasSearchableText ? "No Results" : "No Searchable Text",
                                                systemImage: result.hasSearchableText ? "magnifyingglass" : "doc.text.magnifyingglass",
@@ -225,7 +248,10 @@ struct PDFReaderView: View {
     private func load() async {
         let url = book.fileURL
         let doc = await Task.detached(priority: .userInitiated) { PDFDocument(url: url) }.value
-        guard let doc else { return }
+        guard let doc else {
+            loadFailed = true
+            return
+        }
         document = doc
         total = max(doc.pageCount, 1)
         page = min(max(book.pdfPage, 0), total - 1)
@@ -252,6 +278,7 @@ struct PDFReaderView: View {
     }
 
     private func save() {
+        guard document != nil else { return }
         book.pdfPage = page
         book.totalUnits = total
         book.lastOpenedAt = Date()

@@ -36,6 +36,14 @@ enum ReadTheme: String, CaseIterable, Identifiable {
     var bgColor: Color { Color(hex: background) }
     var fgColor: Color { Color(hex: foreground) }
     var isDark: Bool { self == .dark }
+
+    @MainActor static var systemIsDark: Bool {
+        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.traitCollection.userInterfaceStyle == .dark
+    }
+
+    static func resolved(_ raw: String, followSystem: Bool, systemDark: Bool) -> ReadTheme {
+        followSystem && systemDark ? .dark : ReadTheme(rawValue: raw) ?? .light
+    }
 }
 
 enum SettingsKey {
@@ -46,9 +54,10 @@ enum SettingsKey {
     static let speechRate = "read.speechRate"   // 朗读语速倍率，0.5~2.0，默认 1.0
     static let margin = "read.margin"           // 左右页边距（点），16~60，默认 26
     static let autoScrollSpeed = "read.autoScrollSpeed"  // 自动滚动速度倍率，0.5~3.0，默认 1.0
+    static let followSystemDark = "read.followSystemDark"
 
     static func reset() {
-        [theme, fontScale, lineHeight, fontName, speechRate, margin, autoScrollSpeed]
+        [theme, fontScale, lineHeight, fontName, speechRate, margin, autoScrollSpeed, followSystemDark]
             .forEach(UserDefaults.standard.removeObject(forKey:))
     }
 }
@@ -100,6 +109,7 @@ struct ReaderSettingsSheet: View {
     @AppStorage(SettingsKey.margin) private var margin = 26.0
     @AppStorage(SettingsKey.autoScrollSpeed) private var autoScrollSpeed = 1.0
     @AppStorage(SettingsKey.speechRate) private var speechRate = 1.0
+    @AppStorage(SettingsKey.followSystemDark) private var followSystemDark = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -108,9 +118,10 @@ struct ReaderSettingsSheet: View {
                 Section("Background") {
                     HStack(spacing: 14) {
                         ForEach(ReadTheme.allCases) { t in
-                            let selected = themeRaw == t.rawValue
+                            let selected = ReadTheme.resolved(themeRaw, followSystem: followSystemDark, systemDark: ReadTheme.systemIsDark) == t
                             Button {
                                 themeRaw = t.rawValue
+                                if !t.isDark, ReadTheme.systemIsDark { followSystemDark = false }
                             } label: {
                                 VStack(spacing: 6) {
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -146,16 +157,17 @@ struct ReaderSettingsSheet: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    Toggle("Dark Mode Follows System", isOn: $followSystemDark)
                 }
                 Section("Font Size") {
                     HStack {
                         Text("A").font(.footnote)
-                        Slider(value: $fontScale, in: 0.8...2.0, step: 0.05)
+                        Slider(value: $fontScale, in: 0.8...1.6, step: 0.05)
                             .accessibilityLabel(Text("Font Size"))
                         Text("A").font(.title3)
                     }
-                    Text(String(format: String(localized: "Sample text %d%%"), Int(fontScale * 100)))
-                        .font(.system(size: 17 * fontScale))
+                    Text(String(format: String(localized: "Sample text %d%%"), Int((fontScale * fontScale * 100).rounded())))
+                        .font(.system(size: 16 * fontScale * fontScale))
                         .foregroundStyle(.secondary)
                 }
 

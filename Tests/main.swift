@@ -158,6 +158,43 @@ let txtCh1 = try String(contentsOf: txtBook.chapters[0].url, encoding: .utf8)
 assert(txtCh1.contains("这是第 1 段"), "GBK 编码的中文没正确读出来")
 assert(!Epub.search("第 5 段", in: txtBook.chapters).isEmpty, "TXT 转出来的书应该能搜")
 
+let novelURL = tmp.appendingPathComponent("novel.txt")
+let longChapter = (1...700).map { "这是很长的一段正文内容，用来把一章撑到超过单页上限的长度，第 \($0) 行。" }.joined(separator: "\n")
+try ["作品简介", "这是简介。", "第一卷 起点", "第一章 风起", "他说第一章节的内容很长。", "正文一。",
+     "第2章雨落", "正文二。", "Chapter 3", "正文三。", "番外 旧事", longChapter].joined(separator: "\n")
+    .write(to: novelURL, atomically: true, encoding: .utf8)
+let novelCache = tmp.appendingPathComponent("novelcache")
+let novelCount = try TextBook.build(from: novelURL, into: novelCache, title: "小说", layout: 1)
+let novel = try Epub.parse(root: novelCache)
+assert(novel.chapters.count == novelCount, "按标题分章后 spine 章数不对")
+let novelTitles = novel.chapters.map(\.title)
+assert(Array(novelTitles.dropFirst().prefix(4)) == ["第一卷 起点", "第一章 风起", "第2章雨落", "Chapter 3"],
+       "TXT 章节标题没识别对：\(novelTitles)")
+assert(novelTitles.suffix(2) == ["番外 旧事 (1/2)", "番外 旧事 (2/2)"], "超长章节应该拆成两页：\(novelTitles)")
+let novelCh1 = try String(contentsOf: novel.chapters[2].url, encoding: .utf8)
+assert(novelCh1.contains("他说第一章节的内容很长。") && novelCh1.contains("正文一。"), "正文里提到章节的句子不该被当成标题")
+assert(TextBook.isChapterHeading("第十二回 大闹天宫") && TextBook.isChapterHeading("楔子") && TextBook.isChapterHeading("PART II"),
+       "常见章节标题没认出来")
+assert(!TextBook.isChapterHeading("第一节课上老师讲了很多") && !TextBook.isChapterHeading("前言不搭后语")
+        && !TextBook.isChapterHeading("第一章就这样结束了。"), "普通句子被当成了章节标题")
+let legacyCache = tmp.appendingPathComponent("novellegacy")
+try TextBook.build(from: novelURL, into: legacyCache, title: "小说")
+let legacyFirst = try String(contentsOf: Epub.parse(root: legacyCache).chapters[0].url, encoding: .utf8)
+assert(legacyFirst.contains("<p>第一章 风起</p>") && legacyFirst.contains("<p>第2章雨落</p>"), "旧书的分章方式不能变")
+assert(!TextBook.isChapterHeading("第二回合开始！") && !TextBook.isChapterHeading("第一章？你才写到第一章？")
+        && !TextBook.isChapterHeading("book I had lent him") && !TextBook.isChapterHeading("chapter of his life was over"),
+       "正文短句被当成了章节标题")
+let tocURL = tmp.appendingPathComponent("toc.txt")
+try (["目录"] + (1...5).map { "第\($0)章 标题\($0)" } + (1...5).flatMap { ["第\($0)章 标题\($0)", "第\($0)章 标题\($0)", "第\($0)章的正文。"] })
+    .joined(separator: "\n").write(to: tocURL, atomically: true, encoding: .utf8)
+let tocCache = tmp.appendingPathComponent("toccache")
+let tocCount = try TextBook.build(from: tocURL, into: tocCache, title: "带目录的书", layout: 1)
+assert(tocCount == 6, "书里自带的目录和重复标题不该变成空章节：\(tocCount)")
+let tocFirst = try String(contentsOf: Epub.parse(root: tocCache).chapters[0].url, encoding: .utf8)
+assert(tocFirst.contains("<p>第3章 标题3</p>"), "书里自带的目录应该留在开头那一页")
+let plainCount = try TextBook.build(from: txtURL, into: tmp.appendingPathComponent("plainheaded"), title: "纯文本书", layout: 1)
+assert(plainCount == chapterCount, "没有章节标题的 TXT 应该沿用按字数分章")
+
 // MARK: HTML 实体解码（搜索口径要跟浏览器 DOM 一致）
 let entityHTML = "<p>A&amp;B&nbsp;C</p><p>&lt;tag&gt;   多个   空白</p>"
 let decoded = Epub.plainText(from: entityHTML)
@@ -287,4 +324,196 @@ assert(paras == ["第一章", "第一段， 源码里折了行。", "嵌套&段�
 let ent = Epub.plainText(from: "<p>&ldquo;你好&rdquo;&mdash;&hellip;&#8220;甲&#x201D;&#12288;乙 &amp;lt; &unknown;</p>").trimmingCharacters(in: .whitespaces)
 assert(ent == "\u{201C}你好\u{201D}\u{2014}\u{2026}\u{201C}甲\u{201D} 乙 &lt; &unknown;", "实体解码不对：\(ent)")
 
-print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8 / 朗读段落切分 / 章名兜底")
+func unpacked(_ name: String, metadata: String = "", manifest: String, spine: String,
+              files: [String: Data]) throws -> URL {
+    let root = tmp.appendingPathComponent(name)
+    var all = files
+    all["META-INF/container.xml"] = Data("""
+    <?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>
+    """.utf8)
+    all["content.opf"] = Data("""
+    <?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>\(name)</dc:title>\(metadata)</metadata><manifest>\(manifest)</manifest><spine>\(spine)</spine></package>
+    """.utf8)
+    all[".ok"] = Data()
+    for (rel, data) in all {
+        let url = root.appendingPathComponent(rel)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url)
+    }
+    return root
+}
+let plainPage = Data("<html><head><title>t</title></head><body><p>正文</p></body></html>".utf8)
+let pageItem = #"<item id="p" href="p.xhtml" media-type="application/xhtml+xml"/>"#
+let noBook = tmp.appendingPathComponent("unused.epub")
+
+let streamed = tmp.appendingPathComponent("streamed.epub")
+let streamZip = Process()
+streamZip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+streamZip.currentDirectoryURL = src
+streamZip.arguments = ["-qrX", "-fd", streamed.path, "."]
+try streamZip.run()
+streamZip.waitUntilExit()
+assert(streamZip.terminationStatus == 0, "zip -fd 打包失败")
+var streamedBytes = try Data(contentsOf: streamed)
+assert(streamedBytes.range(of: Data([0x50, 0x4b, 0x07, 0x08])) != nil, "样本应带 data descriptor")
+let streamedBook = try Epub.open(fileURL: streamed, cacheDir: tmp.appendingPathComponent("streamedcache"))
+assert(streamedBook.chapters.count == 3, "带 data descriptor 的 EPUB 章数错了")
+let streamedCh1 = try String(contentsOf: streamedBook.chapters[0].url, encoding: .utf8)
+assert(streamedCh1.components(separatedBy: "汪淼").count - 1 == 400, "带 data descriptor 的条目解压不完整")
+let streamedName = streamedBytes.range(of: Data("mimetype".utf8))!
+streamedBytes[streamedName.upperBound + Int(streamedBytes[streamedName.lowerBound - 2])] ^= 0xFF
+let brokenStream = tmp.appendingPathComponent("streamed-broken.epub")
+try streamedBytes.write(to: brokenStream)
+assert((try? Zip.extract(brokenStream, to: tmp.appendingPathComponent("streamed-broken-out"))) == nil,
+       "带 data descriptor 的条目内容损坏时仍要拒绝")
+
+let outside = tmp.appendingPathComponent("outside.html")
+try plainPage.write(to: outside)
+let escapeRoot = try unpacked("escape", manifest: pageItem + """
+<item id="x" href="../outside.html" media-type="application/xhtml+xml"/>
+<item id="cov" href="../outside.html" media-type="image/png" properties="cover-image"/>
+<item id="ncx" href="../outside.html" media-type="application/x-dtbncx+xml"/>
+""", spine: #"<itemref idref="x"/><itemref idref="p"/>"#, files: ["p.xhtml": plainPage])
+let escapeBook = try Epub.open(fileURL: noBook, cacheDir: escapeRoot)
+assert(escapeBook.chapters.map(\.url.lastPathComponent) == ["p.xhtml"], "指向解包目录外的章节必须跳过")
+assert(escapeBook.coverURL == nil, "指向解包目录外的封面必须丢弃")
+let outsideAfter = try Data(contentsOf: outside)
+assert(outsideAfter == plainPage, "解包目录外的文件被改写了")
+let escapeContainer = try unpacked("escape2", manifest: pageItem, spine: #"<itemref idref="p"/>"#,
+                                   files: ["p.xhtml": plainPage])
+try fm.copyItem(at: escapeContainer.appendingPathComponent("content.opf"), to: tmp.appendingPathComponent("outer.opf"))
+try Data(#"<container><rootfiles><rootfile full-path="../outer.opf"/></rootfiles></container>"#.utf8)
+    .write(to: escapeContainer.appendingPathComponent("META-INF/container.xml"))
+assert((try? Epub.parse(root: escapeContainer)) == nil, "container.xml 指向解包目录外的 OPF 必须拒绝")
+
+let ctrlTxt = tmp.appendingPathComponent("ctrl.txt")
+try "第一段\u{01}坏字符\n第二段\u{1A}\n第三段\u{08}完\u{FFFE}".write(to: ctrlTxt, atomically: true, encoding: .utf8)
+let ctrlBook = try Epub.open(fileURL: ctrlTxt, cacheDir: tmp.appendingPathComponent("ctrlcache"), title: "控制\u{1B}字符")
+let ctrlData = try Data(contentsOf: ctrlBook.chapters[0].url)
+assert(XMLParser(data: ctrlData).parse(), "带控制字符的 TXT 转出的章节不是合法 XML")
+let ctrlText = String(decoding: ctrlData, as: UTF8.self)
+assert(ctrlText.components(separatedBy: "<p>").count - 1 == 3, "带控制字符的 TXT 段落数不对")
+assert(ctrlText.contains("<p>第一段坏字符</p>") && ctrlText.contains("<p>第三段完</p>"), "控制字符没去干净")
+assert(ctrlBook.title == "控制字符", "书名里的控制字符没去掉：\(ctrlBook.title)")
+
+let styledPage = "<?xml version=\"1.0\" encoding=\"gbk\"?>\n<?xml-stylesheet href=\"style.css\" type=\"text/css\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head><body><p>x</p></body></html>"
+let styledFixed = TextEncoding.declaringUTF8(styledPage)
+assert(styledFixed.hasPrefix(#"<?xml version="1.0" encoding="utf-8"?>"#), "XML 声明没改成 utf-8")
+assert(styledFixed.contains(#"<?xml-stylesheet href="style.css" type="text/css"?>"#), "xml-stylesheet 处理指令被改掉了")
+assert(styledFixed.components(separatedBy: "<?xml version").count - 1 == 1, "不能出现第二条 XML 声明")
+assert(XMLParser(data: Data(styledFixed.utf8)).parse(), "带处理指令的章节转码后不是合法 XML")
+assert(Array(TextEncoding.declaringUTF8("\u{FEFF}<?xml version='1.0' encoding='gbk'?><html/>").unicodeScalars.prefix(5))
+        == Array("<?xml".unicodeScalars), "带 BOM 的 XML 声明没识别")
+
+let searchPage = tmp.appendingPathComponent("search.xhtml")
+try "<html><head><title>甘道夫传</title></head><body><p><span>甘</span>道夫来了，这是<b>重点</b>内容。</p><p>甘道夫走了，重点内容结束。</p></body></html>"
+    .write(to: searchPage, atomically: true, encoding: .utf8)
+let searchChapters = [Epub.Chapter(title: "s", url: searchPage)]
+assert(Epub.search("甘道夫", in: searchChapters).map(\.occurrence) == [0, 1], "<title> 不算命中，被行内标签切开的词要算")
+assert(Epub.search("重点内容", in: searchChapters).count == 2, "跨 <b> 的词应该能搜到")
+assert(Epub.search("纯文本书", in: txtBook.chapters).count == txtBook.chapters.count,
+       "TXT 书搜书名：每章只有正文标题那一处，<title> 不算")
+assert(SearchJump(query: "a", occurrence: 0) != SearchJump(query: "a", occurrence: 0), "同一条结果连点两次也要能再跳")
+
+let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+    CFStringEncoding(CFStringEncodings.big5.rawValue)))
+let hansText = String(repeating: "汪淼看着那个倒计时，心里一阵发紧。“这不可能，”他说，“物理学从来就没有存在过。”\n", count: 30)
+let hantText = String(repeating: "這是一本繁體中文小說，講述一個發生在臺灣的故事。「妳還記得嗎？」他問道。\n", count: 30)
+let englishText = String(repeating: "\u{201C}It\u{2019}s a test,\u{201D} she said \u{2014} \u{201C}don\u{2019}t worry about the caf\u{E9}.\u{201D}\n", count: 30)
+let japaneseText = String(repeating: "吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。\n", count: 30)
+let encodingCases: [(String, String, String.Encoding)] = [
+    ("GBK", hansText, gbk),
+    ("GBK 短文本", sample, gbk),
+    ("GB18030 四字节", hansText + "𠀀㐀😀\n", gbk),
+    ("GBK 存繁体", hantText, gbk),
+    ("GBK 存繁体短文本", "處。", gbk),
+    ("UTF-8", hansText, .utf8),
+    ("Big5", hantText, big5),
+    ("CP1252", englishText, .windowsCP1252),
+    ("Shift-JIS", japaneseText, .shiftJIS),
+]
+for (label, text, encoding) in encodingCases {
+    let encoded = text.data(using: encoding)!
+    assert(TextEncoding.decode(encoded) == text, "\(label) 解码错了")
+}
+let big5Txt = tmp.appendingPathComponent("big5.txt")
+try hantText.data(using: big5)!.write(to: big5Txt)
+let big5Book = try Epub.open(fileURL: big5Txt, cacheDir: tmp.appendingPathComponent("big5cache"), title: "繁體")
+let big5Chapter = try String(contentsOf: big5Book.chapters[0].url, encoding: .utf8)
+assert(big5Chapter.contains("這是一本繁體中文小說"), "Big5 TXT 读成乱码了")
+
+let svgBytes = Data("<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"><text>封面</text></svg>".utf8)
+let jpegBytes = Data([0xFF, 0xD8, 0xFF, 0xE0]) + Data((0..<512).map { UInt8($0 % 256) })
+let imageRoot = try unpacked("imagespine", manifest: pageItem + """
+<item id="s" href="cover.svg" media-type="image/svg+xml"/><item id="j" href="p1.jpg" media-type="image/jpeg"/>
+""", spine: #"<itemref idref="s"/><itemref idref="p"/><itemref idref="j"/>"#,
+                             files: ["p.xhtml": plainPage, "cover.svg": svgBytes, "p1.jpg": jpegBytes])
+let imageBook = try Epub.open(fileURL: noBook, cacheDir: imageRoot)
+assert(imageBook.chapters.count == 3, "spine 里的图片页不能丢")
+let svgAfter = try Data(contentsOf: imageRoot.appendingPathComponent("cover.svg"))
+let jpegAfter = try Data(contentsOf: imageRoot.appendingPathComponent("p1.jpg"))
+let pageAfter = try String(contentsOf: imageRoot.appendingPathComponent("p.xhtml"), encoding: .utf8)
+assert(svgAfter == svgBytes, "spine 里的 SVG 被改写了")
+assert(jpegAfter == jpegBytes, "spine 里的图片被改写了")
+assert(pageAfter.contains(#"<meta charset="utf-8"/>"#), "普通章节仍要统一编码")
+
+let nestedNCX = NCXParser.parse(Data("""
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><docTitle><text>书</text></docTitle><navMap>
+<navPoint id="a"><navLabel><text>第一卷 风起</text></navLabel><content src="part1.xhtml"/>
+<navPoint id="b"><navLabel><text>第一章</text></navLabel><content src="ch1.xhtml"/></navPoint>
+<navPoint id="c"><navLabel><text>第二章</text></navLabel><content src="ch2.xhtml"/></navPoint>
+</navPoint>
+<navPoint id="d"><navLabel><text>后记</text></navLabel><content src="end.xhtml"/></navPoint>
+</navMap></ncx>
+""".utf8))
+assert(nestedNCX.map(\.href) == ["ch1.xhtml", "ch2.xhtml", "part1.xhtml", "end.xhtml"], "多级目录条目不全：\(nestedNCX)")
+assert(nestedNCX.first { $0.href == "part1.xhtml" }?.title == "第一卷 风起", "上级目录标题丢了")
+
+let pngBytes = Data(base64Encoded: pngBase64)!
+let coverPNG = #"<item id="img1" href="images/cover.png" media-type="image/png"/>"#
+let coverCases: [(String, String, String, String?)] = [
+    ("content 写的是 href", #"<meta name="cover" content="images/cover.png"/>"#, coverPNG, "cover.png"),
+    ("content 指向封面页", #"<meta name="cover" content="coverpage"/>"#,
+     coverPNG + #"<item id="coverpage" href="cover.xhtml" media-type="application/xhtml+xml"/>"#, "cover.png"),
+    ("没有声明，按名字找", "", coverPNG + #"<item id="back" href="images/backcover.png" media-type="image/png"/>"#, "cover.png"),
+    ("SVG 不能当封面", "", coverPNG + #"<item id="svg" href="cover.svg" media-type="image/svg+xml" properties="cover-image"/>"#, "cover.png"),
+    ("没有封面", "", #"<item id="img1" href="images/map.png" media-type="image/png"/>"#, nil),
+]
+for (index, (label, metadata, items, expected)) in coverCases.enumerated() {
+    let root = try unpacked("cover\(index)", metadata: metadata, manifest: pageItem + items, spine: #"<itemref idref="p"/>"#,
+                            files: ["p.xhtml": plainPage, "cover.xhtml": plainPage, "cover.svg": svgBytes,
+                                    "images/cover.png": pngBytes, "images/backcover.png": pngBytes, "images/map.png": pngBytes])
+    let found = try Epub.parse(root: root).coverURL?.lastPathComponent
+    assert(found == expected, "封面（\(label)）不对：\(found ?? "nil")")
+}
+
+func encryption(_ uri: String) -> Data {
+    Data("""
+    <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/><enc:CipherData><enc:CipherReference URI="\(uri)"/></enc:CipherData></enc:EncryptedData></encryption>
+    """.utf8)
+}
+let spacedItem = #"<item id="p" href="Text/ch%201.xhtml" media-type="application/xhtml+xml"/>"#
+let drmRoot = try unpacked("drm", manifest: spacedItem, spine: #"<itemref idref="p"/>"#,
+                           files: ["Text/ch 1.xhtml": plainPage, "META-INF/encryption.xml": encryption("Text/ch%201.xhtml")])
+do {
+    _ = try Epub.open(fileURL: noBook, cacheDir: drmRoot)
+    assertionFailure("章节被加密的 EPUB 必须拒绝")
+} catch Epub.EpubError.drmProtected {
+    let drmChapter = try Data(contentsOf: drmRoot.appendingPathComponent("Text/ch 1.xhtml"))
+    assert(drmChapter == plainPage, "被拒绝的书不该再改写章节")
+}
+let fontRoot = try unpacked("fontobf", manifest: spacedItem, spine: #"<itemref idref="p"/>"#,
+                            files: ["Text/ch 1.xhtml": plainPage, "Fonts/f.otf": jpegBytes,
+                                    "META-INF/encryption.xml": encryption("Fonts/f.otf")])
+let fontBook = try Epub.open(fileURL: noBook, cacheDir: fontRoot)
+assert(fontBook.chapters.count == 1, "只做字体混淆的书不能拦")
+
+let raceCache = tmp.appendingPathComponent("racecache")
+DispatchQueue.concurrentPerform(iterations: 8) { _ in _ = try? Epub.open(fileURL: epubURL, cacheDir: raceCache) }
+let raceBook = try Epub.open(fileURL: epubURL, cacheDir: raceCache)
+let raceFiles = try fm.subpathsOfDirectory(atPath: raceCache.path).count
+let cacheFiles = try fm.subpathsOfDirectory(atPath: cache.path).count
+assert(raceBook.chapters.count == 3, "并发打开后缓存坏了")
+assert(raceFiles == cacheFiles, "并发打开后缓存文件不全")
+
+print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8 / 朗读段落切分 / 章名兜底 / data descriptor / 书内路径越界防护 / TXT 控制字符 / 处理指令 / 搜索口径 / 编码识别 / spine 图片 / 多级目录 / 封面兜底 / DRM 识别 / 并发打开")

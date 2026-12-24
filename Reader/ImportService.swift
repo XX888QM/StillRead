@@ -1,18 +1,22 @@
 import Foundation
 import PDFKit
 import UIKit
+import UniformTypeIdentifiers
 
 /// 导书：拷进沙盒 -> 读书名作者 -> 存封面
 enum ImportService {
 
     enum ImportError: LocalizedError {
         case unsupported(String)
+        case unreadablePDF
 
         var errorDescription: String? {
             switch self {
             case .unsupported(let ext):
                 return String(format: NSLocalizedString(
                     ".%@ isn't supported yet — only EPUB, PDF, and TXT for now.", comment: ""), ext)
+            case .unreadablePDF:
+                return NSLocalizedString("Can't Open This PDF", comment: "")
             }
         }
     }
@@ -40,6 +44,7 @@ enum ImportService {
         let author: String
         let ext: String
         let totalUnits: Int
+        var textLayout = 0
     }
 
     /// SwiftData 入库失败时，撤销本次 prepare() 留下的 App 私有副本。
@@ -79,7 +84,9 @@ enum ImportService {
     /// 导一本书：拷进沙盒 + 解包 + 读元信息 + 存封面。**重活都在这儿，调用方要放后台线程**
     static func prepare(from source: URL) throws -> BookDraft {
         Paths.ensure()
-        let ext = source.pathExtension.lowercased()
+        let sourceExt = source.pathExtension.lowercased()
+        let ext = !supportedExtensions.contains(sourceExt) &&
+            UTType(filenameExtension: sourceExt)?.conforms(to: .plainText) == true ? "txt" : sourceExt
         guard supportedExtensions.contains(ext) else { throw ImportError.unsupported(ext) }
 
         let bookID = UUID().uuidString
@@ -95,9 +102,9 @@ enum ImportService {
                 // TXT 就地转成 EPUB 结构，后面全按 EPUB 那套渲染，
                 // 划线/朗读/搜索/剩余时长全都白拿，不用为 TXT 单独写一个阅读器
                 let cache = Paths.epubCache.appendingPathComponent(bookID)
-                let chapters = try TextBook.build(from: dest, into: cache, title: fallbackTitle)
+                let chapters = try TextBook.build(from: dest, into: cache, title: fallbackTitle, layout: Book.textLayouts.upperBound)
                 return BookDraft(bookID: bookID, title: fallbackTitle, author: "",
-                                 ext: ext, totalUnits: chapters)
+                                 ext: ext, totalUnits: chapters, textLayout: Book.textLayouts.upperBound)
             case "epub":
                 let epub = try Epub.open(fileURL: dest,
                                          cacheDir: Paths.epubCache.appendingPathComponent(bookID))
@@ -109,10 +116,10 @@ enum ImportService {
                                  ext: ext,
                                  totalUnits: epub.chapters.count)
             default:
-                let doc = PDFDocument(url: dest)
-                let meta = doc?.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
-                let author = doc?.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
-                if let page = doc?.page(at: 0) {
+                guard let doc = PDFDocument(url: dest) else { throw ImportError.unreadablePDF }
+                let meta = doc.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+                let author = doc.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
+                if let page = doc.page(at: 0) {
                     let img = page.thumbnail(of: CGSize(width: 320, height: 460), for: .cropBox)
                     try? img.pngData()?.write(to: coverDest, options: .atomic)
                 }
@@ -120,7 +127,7 @@ enum ImportService {
                                  title: (meta?.isEmpty == false ? meta! : fallbackTitle),
                                  author: author ?? "",
                                  ext: ext,
-                                 totalUnits: doc?.pageCount ?? 1)
+                                 totalUnits: max(doc.pageCount, 1))
             }
         } catch {
             // 导入失败别留垃圾文件
@@ -133,7 +140,9 @@ enum ImportService {
     /// 扫 Documents 根目录：电脑用「访达 - 文件共享」拖进来的书会落在这儿。
     /// 其他 App 交来的 URL 由 onOpenURL 直接处理，避免丢失安全作用域权限。
     /// **重活，调用方要放后台线程**
-    static func inboxURLs(existingBookIDs: Set<String>) -> [URL] {
+    private static var scannedInbox: [String: String] = [:]
+
+    static func inboxURLs() -> [URL] {
         Paths.ensure()
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(at: Paths.documents,
@@ -141,8 +150,10 @@ enum ImportService {
         let handled = inboxStateQueue.sync { UserDefaults.standard.dictionary(forKey: handledInboxKey) as? [String: [String: String]] ?? [:] }
         return items.filter { url in
             guard supportedExtensions.contains(url.pathExtension.lowercased()) else { return false }
-            guard let previous = handled[url.lastPathComponent], let id = previous["bookID"],
-                  existingBookIDs.contains(id), let digest = previous["digest"] else { return true }
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let stamp = "\(values?.fileSize ?? -1)|\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+            guard inboxStateQueue.sync(execute: { scannedInbox.updateValue(stamp, forKey: url.lastPathComponent) != stamp }) else { return false }
+            guard let digest = handled[url.lastPathComponent]?["digest"] else { return true }
             return (try? ContentFingerprint.digest(of: url)) != digest
         }
     }
@@ -150,6 +161,21 @@ enum ImportService {
     /// Finder 和 Inbox 文件可能在导入时被替换；永远不自动删除用户可见的原文件。
     /// 记住已处理的内容，避免 Finder 文件每次启动都重复导入；内容改变后会再次处理。
     static func markStagedSourceHandled(_ source: URL, matching digest: String, bookID: String) {
+        ContentFingerprint.removeFile(source, ifDirectChildOf: Paths.documents.appendingPathComponent("Inbox", isDirectory: true),
+                                      matching: digest)
+        recordHandled(source, matching: digest, bookID: bookID)
+    }
+
+    static func markStagedSourceFailed(_ source: URL, matching digest: String, error: Error) {
+        switch error {
+        case is ImportError, is Epub.EpubError, Zip.ZipError.notZip, Zip.ZipError.corrupt:
+            recordHandled(source, matching: digest, bookID: "")
+        default:
+            break
+        }
+    }
+
+    private static func recordHandled(_ source: URL, matching digest: String, bookID: String) {
         let url = source.standardizedFileURL
         let documents = Paths.documents.standardizedFileURL
         guard url.deletingLastPathComponent() == documents else { return }

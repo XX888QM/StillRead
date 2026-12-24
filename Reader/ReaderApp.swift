@@ -3,7 +3,10 @@ import SwiftData
 
 @main
 struct ReaderApp: App {
-    init() { Paths.ensure() }
+    init() {
+        Paths.ensure()
+        RemoteContentBlocker.attach()
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -56,7 +56,8 @@ struct BookSearchView: View {
             .searchable(text: $query, prompt: Text("Search"))
             .onSubmit(of: .search) { runSearch() }
             .onChange(of: query) { _, new in
-                if new.isEmpty { hits = []; searched = false }
+                searched = false
+                if new.isEmpty { hits = [] }
             }
         }
         .tint(Color.accentColor)
@@ -88,7 +89,7 @@ struct BookSearchView: View {
             }.value
             hits = found
             searching = false
-            searched = true
+            searched = q == query.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 }

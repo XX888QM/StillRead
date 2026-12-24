@@ -27,6 +27,16 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         config.userContentController.add(self, contentWorld: .defaultClient, name: "position")
     }
     func start() {
+        var slow = AutoScrollPacer(), fast = AutoScrollPacer(), slowY = 0.0, fastY = 0.0, turned = false
+        for _ in 0..<40 {
+            let a = slow.step(y: slowY, speed: 0.5), b = fast.step(y: fastY, speed: 1.5)
+            slowY += Double(a.pixels); fastY += Double(b.pixels)
+            turned = turned || a.reachedEnd || b.reachedEnd
+        }
+        check(abs(slowY - 24) <= 1 && abs(fastY - 72) <= 1 && !turned,
+              "auto-scroll keeps fractional speed without a false chapter end (0.5x=\(slowY), 1.5x=\(fastY))")
+        let stalledAt = (1...40).first { _ in slow.step(y: slowY, speed: 0.5).reachedEnd } ?? 0
+        check((30...33).contains(stalledAt), "auto-scroll reports the chapter end after about 30 stalled ticks (ticks=\(stalledAt))")
         window.contentView = web
         window.orderFront(nil)
         web.navigationDelegate = self
@@ -176,6 +186,15 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 await pause()
                 let recoveredDelta = try await js("raceRange.getBoundingClientRect().top-raceTop") as! Double
                 check(abs(recoveredDelta) < 2, "DOM replacement during reflow recovers an anchor for the next resize (delta=\(recoveredDelta))")
+                _ = try await js("document.getElementById('p45').scrollIntoView();scrollBy(0,300);")
+                await pause()
+                let styledBefore = (try await js("window.__readingPosition.snapshot()") as! [String: Any])["offset"] as! Int
+                _ = try await js("document.documentElement.style.fontSize='180%';window.__readingPosition.reflow();")
+                await pause()
+                let styledAfter = (try await js("window.__readingPosition.snapshot()") as! [String: Any])["offset"] as! Int
+                _ = try await js("document.documentElement.style.fontSize='';")
+                check(styledBefore > 0 && abs(styledAfter - styledBefore) < 120,
+                      "font size change keeps the same text on screen (delta=\(styledAfter - styledBefore))")
                 let whitespacePreview = try await js("""
                     document.body.textContent = ' '.repeat(1000000) + 'Visible words';
                     scrollTo(0, 0);
@@ -203,6 +222,8 @@ private final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                     """) as! [String: Any]
                 check((imageOnly["offset"] as? Int) == -1 && (imageOnly["preview"] as? String) == "",
                       "image-only content reports no text anchor so native state can fall back to its current ratio")
+                let shortRatio = try await js("document.body.innerHTML = '<p>The end.</p>'; scrollTo(0, 0); window.__readingPosition.snapshot().ratio;") as! Double
+                check(shortRatio == 1, "a chapter that fits on one screen counts as fully read")
                 NSApp.terminate(nil)
             } catch { print("ERROR: \(error)"); exit(1) }
         }

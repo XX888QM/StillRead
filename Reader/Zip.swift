@@ -434,11 +434,13 @@ enum Zip {
     private static func payload(_ d: Data, _ e: Entry, maximumSize: Int = maxEntrySize) throws -> Data {
         let h = e.localHeaderOffset
         guard try u32(d, h) == 0x0403_4b50 else { throw ZipError.corrupt(e.name) }
-        guard try u16(d, h + 6) == e.flags, try u16(d, h + 8) == e.method,
-              try u32(d, h + 14) == e.crc,
-              try u32(d, h + 18) == UInt32(e.compressedSize),
-              try u32(d, h + 22) == UInt32(e.uncompressedSize)
-        else { throw ZipError.corrupt(e.name) }
+        guard try u16(d, h + 6) == e.flags, try u16(d, h + 8) == e.method else { throw ZipError.corrupt(e.name) }
+        if e.flags & 0x08 == 0 {
+            guard try u32(d, h + 14) == e.crc,
+                  try u32(d, h + 18) == UInt32(e.compressedSize),
+                  try u32(d, h + 22) == UInt32(e.uncompressedSize)
+            else { throw ZipError.corrupt(e.name) }
+        }
         let nameLen = Int(try u16(d, h + 26))
         let extraLen = Int(try u16(d, h + 28))
         let start = d.startIndex + h + 30 + nameLen + extraLen

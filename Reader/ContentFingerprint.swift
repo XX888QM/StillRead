@@ -12,6 +12,13 @@ enum ContentFingerprint {
         try process(url, copyTo: destination)
     }
 
+    static func removeFile(_ url: URL, ifDirectChildOf directory: URL, matching digest: String) {
+        let file = url.resolvingSymlinksInPath()
+        guard file.deletingLastPathComponent().path == directory.resolvingSymlinksInPath().path,
+              (try? self.digest(of: file)) == digest else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
     private static func process(_ url: URL, copyTo destination: URL?) throws -> String {
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw CocoaError(.fileReadUnknown) }

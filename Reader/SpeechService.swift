@@ -30,6 +30,9 @@ final class SpeechService: NSObject {
     private var utteranceIndex: [ObjectIdentifier: Int] = [:]
 
     private var remoteTargets: [Any] = []
+    private var pausedByInterruption = false
+    private var needsRequeue = false
+    private var awaitingChapter = false
 
     override init() {
         super.init()
@@ -37,6 +40,14 @@ final class SpeechService: NSObject {
         // 来电、Siri、别的 App 抢音频：系统会暂停合成器，这边状态得跟上，结束后按系统建议接着念
         NotificationCenter.default.addObserver(self, selector: #selector(audioInterrupted(_:)),
                                                name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(audioRouteChanged(_:)),
+                                               name: AVAudioSession.routeChangeNotification, object: nil)
+    }
+
+    @objc private func audioRouteChanged(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        DispatchQueue.main.async { self.pausedByInterruption = false; self.pause(at: .immediate) }
     }
 
     @objc private func audioInterrupted(_ note: Notification) {
@@ -46,16 +57,14 @@ final class SpeechService: NSObject {
             switch type {
             case .began:
                 guard self.state == .speaking else { return }
-                self.synth.pauseSpeaking(at: .immediate)
-                self.state = .paused
-                self.updateNowPlaying()
+                self.pause(at: .immediate)
+                self.pausedByInterruption = true
             case .ended:
+                guard self.pausedByInterruption else { return }
+                self.pausedByInterruption = false
                 let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                     .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
-                if options.contains(.shouldResume) {
-                    try? AVAudioSession.sharedInstance().setActive(true)
-                    self.resume()
-                }
+                if options.contains(.shouldResume) { self.resume() }
             @unknown default:
                 break
             }
@@ -73,6 +82,7 @@ final class SpeechService: NSObject {
     func speak(paragraphs: [String], startIndex: Int = 0, rateMultiplier: Double) {
         // 章节还没加载完或者是纯图片章节：没字可念，别挂一个空的锁屏播放卡
         guard !paragraphs.isEmpty else { if state != .idle { stop() }; return }
+        awaitingChapter = false
         if paragraphs != self.paragraphs { voice = Self.detectVoice(paragraphs) }
         self.paragraphs = paragraphs
         rate = Self.rate(for: rateMultiplier)
@@ -83,21 +93,47 @@ final class SpeechService: NSObject {
         updateNowPlaying()
     }
 
-    func pause() {
-        guard state == .speaking else { return }
-        synth.pauseSpeaking(at: .word)
+    func pause(at boundary: AVSpeechBoundary = .word) {
+        guard state == .speaking else { pausedByInterruption = false; return }
+        synth.pauseSpeaking(at: boundary)
         state = .paused
         updateNowPlaying()
     }
 
     func resume() {
         guard state == .paused else { return }
-        synth.continueSpeaking()
-        state = .speaking
+        pausedByInterruption = false
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if needsRequeue {
+            enqueue(from: paragraphIndex)
+        } else {
+            synth.continueSpeaking()
+            state = .speaking
+        }
         updateNowPlaying()
     }
 
+    func skip(_ delta: Int) {
+        guard state != .idle else { return }
+        guard paragraphIndex + delta < paragraphs.count else { finishChapter(); return }
+        let target = max(paragraphIndex + delta, 0)
+        if state == .paused {
+            paragraphIndex = target
+            needsRequeue = true
+        } else {
+            enqueue(from: target)
+        }
+    }
+
+    private func finishChapter() {
+        guard !awaitingChapter else { return }
+        awaitingChapter = true
+        onFinishChapter?()
+    }
+
     func stop() {
+        awaitingChapter = false
+        pausedByInterruption = false
         synth.stopSpeaking(at: .immediate)
         utteranceIndex.removeAll()
         lastUtteranceID = nil
@@ -123,6 +159,8 @@ final class SpeechService: NSObject {
                 if self.state == .speaking { self.pause() } else { self.resume() }
                 return .success
             },
+            center.nextTrackCommand.addTarget { [weak self] _ in self?.skip(1); return .success },
+            center.previousTrackCommand.addTarget { [weak self] _ in self?.skip(-1); return .success },
         ]
     }
 
@@ -132,6 +170,8 @@ final class SpeechService: NSObject {
             center.playCommand.removeTarget(target)
             center.pauseCommand.removeTarget(target)
             center.togglePlayPauseCommand.removeTarget(target)
+            center.nextTrackCommand.removeTarget(target)
+            center.previousTrackCommand.removeTarget(target)
         }
         remoteTargets = []
     }
@@ -151,15 +191,15 @@ final class SpeechService: NSObject {
         guard newRate != rate else { return }
         rate = newRate
         guard state != .idle else { return }
-        let wasPaused = state == .paused
-        enqueue(from: paragraphIndex)
-        if wasPaused {
-            synth.pauseSpeaking(at: .immediate)
-            state = .paused
+        if state == .paused {
+            needsRequeue = true
+        } else {
+            enqueue(from: paragraphIndex)
         }
     }
 
     private func enqueue(from index: Int) {
+        needsRequeue = false
         synth.stopSpeaking(at: .immediate)
         utteranceIndex.removeAll()
         lastUtteranceID = nil
@@ -180,7 +220,8 @@ final class SpeechService: NSObject {
     }
 
     private static func rate(for multiplier: Double) -> Float {
-        let r = AVSpeechUtteranceDefaultSpeechRate * Float(multiplier)
+        let m = Float(multiplier)
+        let r = AVSpeechUtteranceDefaultSpeechRate + (m < 1 ? m - 1 : (m - 1) / 6)
         return min(max(r, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
     }
 
@@ -211,7 +252,7 @@ extension SpeechService: AVSpeechSynthesizerDelegate {
         DispatchQueue.main.async {
             self.utteranceIndex[id] = nil
             guard isLast, self.state != .idle else { return }
-            self.onFinishChapter?()
+            self.finishChapter()
         }
     }
 }

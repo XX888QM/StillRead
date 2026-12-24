@@ -8,9 +8,11 @@ enum TextBook {
     /// 一章大约多少字符：太小则目录冗长，太大则单页 WebView 渲染卡
     private static let charsPerChapter = 6000
 
+    private static let charsPerHeadedChapter = 20000
+
     /// 返回切出来的章数
     @discardableResult
-    static func build(from txtURL: URL, into cacheDir: URL, title: String) throws -> Int {
+    static func build(from txtURL: URL, into cacheDir: URL, title: String, layout: Int = 0) throws -> Int {
         let text = try readText(txtURL)
         let paragraphs = text
             .components(separatedBy: .newlines)
@@ -24,32 +26,17 @@ enum TextBook {
         try fm.createDirectory(at: cacheDir.appendingPathComponent("Text"),
                                withIntermediateDirectories: true)
 
-        // 按字数把段落攒成章
-        var chapters: [[String]] = []
-        var current: [String] = []
-        var count = 0
-        for p in paragraphs {
-            current.append(p)
-            count += p.count
-            if count >= charsPerChapter {
-                chapters.append(current)
-                current = []
-                count = 0
-            }
-        }
-        if !current.isEmpty { chapters.append(current) }
-        if chapters.isEmpty { chapters = [[title]] }
+        let chapters = layout >= 1 ? headedChapters(paragraphs, title: title) ?? sizedChapters(paragraphs, title: title)
+                                   : sizedChapters(paragraphs, title: title)
 
-        for (i, paras) in chapters.enumerated() {
-            let body = paras.map { "<p>\(escape($0))</p>" }.joined(separator: "\n")
-            let heading = chapters.count > 1
-                ? "<h1>\(escape(title)) (\(i + 1)/\(chapters.count))</h1>\n"
-                : "<h1>\(escape(title))</h1>\n"
+        for (i, chapter) in chapters.enumerated() {
+            let body = chapter.paragraphs.map { "<p>\(escape($0))</p>" }.joined(separator: "\n")
             let xhtml = """
             <?xml version="1.0" encoding="utf-8"?>
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(escape(title))</title></head>
             <body>
-            \(heading)\(body)
+            <h1>\(escape(chapter.heading))</h1>
+            \(body)
             </body></html>
             """
             try Data(xhtml.utf8).write(to: cacheDir.appendingPathComponent("Text/ch\(i).xhtml"))
@@ -90,12 +77,95 @@ enum TextBook {
         return chapters.count
     }
 
+    private typealias Chapter = (heading: String, paragraphs: [String])
+
+    private static func chunks(_ paragraphs: [String], limit: Int) -> [[String]] {
+        // 按字数把段落攒成章
+        var result: [[String]] = []
+        var current: [String] = []
+        var count = 0
+        for p in paragraphs {
+            current.append(p)
+            count += p.count
+            if count >= limit {
+                result.append(current)
+                current = []
+                count = 0
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
+    }
+
+    private static func numbered(_ heading: String, _ parts: [[String]]) -> [Chapter] {
+        parts.enumerated().map { i, part in
+            (parts.count > 1 ? "\(heading) (\(i + 1)/\(parts.count))" : heading, part)
+        }
+    }
+
+    private static func sizedChapters(_ paragraphs: [String], title: String) -> [Chapter] {
+        let parts = chunks(paragraphs, limit: charsPerChapter)
+        return parts.isEmpty ? [(title, [title])] : numbered(title, parts)
+    }
+
+    private static func headedChapters(_ paragraphs: [String], title: String) -> [Chapter]? {
+        var sections: [Chapter] = []
+        var heading = title
+        var body: [String] = []
+        var found = 0
+        for p in paragraphs {
+            if isChapterHeading(p) {
+                if found > 0, body.isEmpty, p == heading { continue }
+                if found > 0 || !body.isEmpty { sections.append((heading, body)) }
+                heading = p
+                body = []
+                found += 1
+            } else {
+                body.append(p)
+            }
+        }
+        guard found >= 2 else { return nil }
+        sections.append((heading, body))
+        var merged: [Chapter] = []
+        var i = 0
+        while i < sections.count {
+            var j = i
+            while j < sections.count, sections[j].paragraphs.isEmpty { j += 1 }
+            if j - i >= 3 {
+                let lines = sections[i..<j].map(\.heading)
+                if merged.isEmpty { merged.append((title, lines)) } else { merged[merged.count - 1].paragraphs += lines }
+                i = j
+            } else {
+                merged.append(sections[i])
+                i += 1
+            }
+        }
+        guard merged.count >= 2 else { return nil }
+        return merged.flatMap { section in
+            section.paragraphs.isEmpty ? [section]
+                : numbered(section.heading, chunks(section.paragraphs, limit: charsPerHeadedChapter))
+        }
+    }
+
+    static func isChapterHeading(_ line: String) -> Bool {
+        guard line.count <= 40, let last = line.last, !"。，；、,;".contains(last),
+              line.first?.isLowercase != true else { return false }
+        return line.range(of: headingPattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static let headingPattern = "^(第\\s*[0-9０-９零〇一二两三四五六七八九十百千万]+\\s*([章回](?![合？?！!])|[卷节集部篇话](?=$|[\\s:：．.·—-]))"
+        + "|(序章|序言|前言|楔子|引子|尾声|后记|终章|番外)(?=$|[\\s:：．.·—-])"
+        + "|chapter\\s+[0-9a-z]+\\b|(part|book)\\s+([0-9]+|[ivxlc]+)\\b|(prologue|epilogue)$)"
+
     private static func readText(_ url: URL) throws -> String {
         TextEncoding.decode(try Data(contentsOf: url))
     }
 
     private static func escape(_ s: String) -> String {
-        s.replacingOccurrences(of: "&", with: "&amp;")
+        String(String.UnicodeScalarView(s.unicodeScalars.filter {
+            $0 == "\t" || ($0.value >= 0x20 && $0.value != 0xFFFE && $0.value != 0xFFFF)
+        }))
+         .replacingOccurrences(of: "&", with: "&amp;")
          .replacingOccurrences(of: "<", with: "&lt;")
          .replacingOccurrences(of: ">", with: "&gt;")
     }
@@ -127,8 +197,37 @@ enum TextEncoding {
                let s = String(data: data, encoding: String.Encoding(
                    rawValue: CFStringConvertEncodingToNSStringEncoding(cf))) { return s }
         }
+        if let s = detected(data) { return s }
         if let s = String(data: data, encoding: gb18030) { return s }
-        return String(data: data, encoding: .isoLatin1) ?? lossy
+        return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? lossy
+    }
+
+    private static func detected(_ data: Data) -> String? {
+        var head = data.prefix(65_536)
+        if head.count < data.count, let newline = head.lastIndex(of: 0x0A) { head = head.prefix(through: newline) }
+        var high = 0, paired = 0, gbk = 0
+        var i = head.startIndex
+        while i < head.endIndex {
+            guard head[i] >= 0x80 else { i += 1; continue }
+            let trail = i + 1 < head.endIndex ? head[i + 1] : 0
+            high += 1
+            if trail >= 0x80 { paired += 1 }
+            if (0x30...0x39).contains(trail)
+                || (0xA1...0xF7).contains(head[i]) && (0xA1...0xFE).contains(trail) { gbk += 1 }
+            i += 2
+        }
+        guard high >= 16, gbk * 10 < high * 9 else { return nil }
+        let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.big5.rawValue)))
+        let candidates = [gb18030, big5, .shiftJIS, .windowsCP1252]
+        let found = NSString.stringEncoding(for: head, encodingOptions: [
+            .suggestedEncodingsKey: candidates.map { NSNumber(value: $0.rawValue) },
+            .useOnlySuggestedEncodingsKey: true,
+            .allowLossyKey: false,
+        ], convertedString: nil, usedLossyConversion: nil)
+        guard found != 0, found != gb18030.rawValue,
+              found != String.Encoding.windowsCP1252.rawValue || paired * 4 < high else { return nil }
+        return String(data: data, encoding: String.Encoding(rawValue: found))
     }
 
     /// 文件开头声明的编码：<?xml encoding="..."?> 或 <meta ... charset=...>
@@ -141,7 +240,7 @@ enum TextEncoding {
 
     /// 把 HTML/XHTML 的编码声明统一改成 utf-8（XML 声明 + 一个 meta charset）
     static func declaringUTF8(_ html: String) -> String {
-        var s = html.replacingOccurrences(of: #"<\?xml[^>]*\?>"#,
+        var s = html.replacingOccurrences(of: #"^\x{FEFF}?\s*<\?xml\s[^>]*\?>"#,
                                           with: #"<?xml version="1.0" encoding="utf-8"?>"#,
                                           options: .regularExpression)
         s = s.replacingOccurrences(of: #"<meta\s[^>]*charset\s*=[^>]*>"#, with: "",

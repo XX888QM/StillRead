@@ -36,6 +36,32 @@ struct ContentFingerprintCheck {
         precondition(mkfifo(pipe.path, 0o600) == 0)
         do { _ = try ContentFingerprint.digest(of: pipe); preconditionFailure("FIFO must be rejected without waiting") }
         catch { }
+
+        let inbox = directory.appendingPathComponent("Inbox", isDirectory: true)
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let imported = inbox.appendingPathComponent("imported.pdf")
+        let replaced = inbox.appendingPathComponent("replaced.pdf")
+        let linked = inbox.appendingPathComponent("linked.pdf")
+        try Data("same book bytes".utf8).write(to: imported)
+        try Data("replaced while importing".utf8).write(to: replaced)
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: second)
+        ContentFingerprint.removeFile(second, ifDirectChildOf: inbox, matching: secondDigest)
+        ContentFingerprint.removeFile(replaced, ifDirectChildOf: inbox, matching: secondDigest)
+        ContentFingerprint.removeFile(linked, ifDirectChildOf: inbox, matching: secondDigest)
+        ContentFingerprint.removeFile(imported, ifDirectChildOf: directory, matching: secondDigest)
+        precondition(FileManager.default.fileExists(atPath: second.path) &&
+                     FileManager.default.fileExists(atPath: replaced.path) &&
+                     FileManager.default.fileExists(atPath: imported.path) &&
+                     (try? FileManager.default.destinationOfSymbolicLink(atPath: linked.path)) != nil,
+                     "only an unchanged file directly inside the inbox may be removed")
+        let privateSpelling = URL(fileURLWithPath: "/private" + imported.path)
+        let plainSpelling = URL(fileURLWithPath: imported.path.replacingOccurrences(of: "/private/var/", with: "/var/"))
+        precondition(FileManager.default.fileExists(atPath: privateSpelling.path) || imported.path.hasPrefix("/private"),
+                     "the check needs a temp directory that is reachable with and without /private")
+        ContentFingerprint.removeFile(imported.path.hasPrefix("/private") ? plainSpelling : privateSpelling,
+                                      ifDirectChildOf: inbox, matching: secondDigest)
+        precondition(!FileManager.default.fileExists(atPath: imported.path),
+                     "the imported inbox copy must be removed whichever way its path is spelled")
         print("Content fingerprint checks passed")
     }
 }

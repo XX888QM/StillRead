@@ -1,14 +1,18 @@
 import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
+import ImageIO
 
 struct BookshelfView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @Query private var books: [Book]
 
-    @State private var sort: SortKey = .recent
+    @AppStorage("shelf.sort") private var sort: SortKey = .recent
     @State private var showImporter = false
-    @State private var importing = false
+    @State private var activeImports = 0
+    @State private var importingPaths: Set<String> = []
+    @State private var scanning = false
     @State private var errorText: String?
     @State private var openedBook: Book?
     @State private var showSettings = false
@@ -19,8 +23,10 @@ struct BookshelfView: View {
     @State private var duplicateDialogOpen = false
     @State private var importSummary: String?
     @State private var deferredImportSummary: String?
+    @State private var bookPendingRename: Book?
+    @State private var renameText = ""
 
-    enum SortKey: CaseIterable {
+    enum SortKey: String, CaseIterable {
         case recent, added, title
 
         var label: LocalizedStringKey {
@@ -51,11 +57,13 @@ struct BookshelfView: View {
     }
 
     private struct ImportOutcome: Sendable {
-        let drafts: [ImportService.BookDraft]
-        let stagedSources: [(url: URL, digest: String, bookID: String)]
+        let imported: Int
         let duplicates: [DuplicateImport]
         let failures: [String]
+        let importedID: String?
     }
+
+    private var importing: Bool { activeImports > 0 }
 
     @Query private var readingDays: [ReadingDay]
     @State private var search = ""
@@ -79,7 +87,7 @@ struct BookshelfView: View {
                     ContentUnavailableView {
                         Label("Bookshelf Empty", systemImage: "books.vertical")
                     } description: {
-                        Text("Tap + in the top right to import an EPUB, PDF, or TXT file.\nYou can also drag books in from your computer via Finder file sharing.")
+                        Text("Tap + in the top right to import an EPUB, PDF, or TXT file.\nOr open a book file in another app, tap Share, and choose StillRead.")
                     } actions: {
                         Button("Import Books") { showImporter = true }
                             .buttonStyle(.borderedProminent)
@@ -103,6 +111,10 @@ struct BookshelfView: View {
                                 }
                                     .buttonStyle(.plain)
                                     .contextMenu {
+                                        Button("Rename", systemImage: "pencil") {
+                                            renameText = book.title
+                                            bookPendingRename = book
+                                        }
                                         Button("Reset Progress", systemImage: "arrow.counterclockwise") {
                                             bookPendingReset = book
                                         }
@@ -177,6 +189,12 @@ struct BookshelfView: View {
             } message: {
                 Text(importSummary ?? "")
             }
+            .alert("Rename", isPresented: Binding(get: { bookPendingRename != nil },
+                                          set: { if !$0 { bookPendingRename = nil } })) {
+                TextField("Title", text: $renameText)
+                Button("Cancel", role: .cancel) { bookPendingRename = nil }
+                Button("OK") { rename() }
+            }
             .confirmationDialog("Reset reading progress?", isPresented: Binding(
                 get: { bookPendingReset != nil }, set: { if !$0 { bookPendingReset = nil } }
             ), titleVisibility: .visible) {
@@ -212,7 +230,7 @@ struct BookshelfView: View {
             .onChange(of: duplicateDialogOpen) { _, isOpen in
                 guard !isOpen else { return }
                 if let duplicatePrompt {
-                    ImportService.discardStagedDuplicate(duplicatePrompt.stagedURL)
+                    discardDuplicateStaging(duplicatePrompt)
                     self.duplicatePrompt = nil
                 }
                 // Let UIKit finish dismissing the current popover before presenting the next one.
@@ -236,7 +254,12 @@ struct BookshelfView: View {
                 #endif
             }
             // 邮件、浏览器或其他 App 交来的文件可能是外部安全作用域 URL，必须直接处理。
-            .onOpenURL { importURLs([$0], removeStagedSources: true) }
+            .onOpenURL { importURLs([$0], removeStagedSources: true, openWhenDone: true) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, openedBook == nil, !showSettings, !showImporter {
+                    Task { await scanInbox() }
+                }
+            }
             .sheet(isPresented: $showSettings) { AppSettingsView() }
             .navigationDestination(item: $openedBook) { book in
                 switch book.format {
@@ -316,12 +339,17 @@ struct BookshelfView: View {
             if case .failure(let e) = result { errorText = e.localizedDescription }
             return
         }
-        importURLs(urls)
+        importURLs(urls, openWhenDone: true)
     }
 
-    private func importURLs(_ urls: [URL], removeStagedSources: Bool = false) {
-        guard !urls.isEmpty else { return }
-        importing = true
+    private func importURLs(_ urls: [URL], removeStagedSources: Bool = false, openWhenDone: Bool = false) {
+        let candidates = urls.map { (url: $0, path: $0.resolvingSymlinksInPath().path) }
+            .filter { importingPaths.insert($0.path).inserted }
+        guard !candidates.isEmpty else { return }
+        let urls = candidates.map(\.url)
+        activeImports += 1
+        let container = context.container
+        let updateFailure = String(localized: "The bookshelf could not be updated. The original files were kept: %@")
         let existingBooks = books.map { book in
             let values = try? book.fileURL.resourceValues(forKeys: [.fileSizeKey])
             return ExistingBook(bookID: book.bookID,
@@ -333,21 +361,23 @@ struct BookshelfView: View {
             // 拷贝/解压/取封面全放后台，几百 MB 的 PDF 也不卡界面；
             // 回到主线程才建 Book 入库（@Model 不能跨线程传）
             let outcome = await Task.detached(priority: .userInitiated) { () -> ImportOutcome in
-                var drafts: [ImportService.BookDraft] = []
+                var imported = 0
+                var importedID: String?
                 var failures: [String] = []
                 var duplicates: [DuplicateImport] = []
-                var stagedSources: [(url: URL, digest: String, bookID: String)] = []
                 var knownContents: [String: ExistingBook] = [:]
                 var knownFileDigests: [URL: String] = [:]
                 for url in urls {
                     // 从「文件」App 选来的文件要先申请访问权
                     let needsScope = url.startAccessingSecurityScopedResource()
                     defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
+                    var stagedDigest: String?
                     do {
                         let snapshot = try ImportService.stageDuplicate(from: url)
                         var retainSnapshot = false
                         defer { if !retainSnapshot { ImportService.discardStagedDuplicate(snapshot.url) } }
                         let digest = snapshot.digest
+                        stagedDigest = digest
                         let sourceValues = try? snapshot.url.resourceValues(forKeys: [.fileSizeKey])
                         let size = sourceValues?.fileSize.map(Int64.init) ?? -1
                         if knownContents[digest] == nil {
@@ -374,41 +404,57 @@ struct BookshelfView: View {
                             continue
                         }
                         let draft = try ImportService.prepare(from: snapshot.url)
-                        drafts.append(draft)
+                        do {
+                            try await MainActor.run {
+                                try BookImportTransaction.insert([Book(bookID: draft.bookID, title: draft.title,
+                                                                       author: draft.author, ext: draft.ext,
+                                                                       totalUnits: draft.totalUnits,
+                                                                       textLayout: draft.textLayout)],
+                                                                 in: container)
+                            }
+                        } catch {
+                            // 数据库没有接受这些书，清理本轮 prepare() 产生的私有副本；原文件仍在。
+                            ImportService.discardPrepared(draft)
+                            failures.append("\(url.lastPathComponent): " + String(format: updateFailure, error.localizedDescription))
+                            continue
+                        }
+                        imported += 1
+                        importedID = draft.bookID
                         knownContents[digest] = ExistingBook(bookID: draft.bookID,
                                                               title: draft.title,
                                                               fileURL: Paths.books.appendingPathComponent("\(draft.bookID).\(draft.ext)"),
                                                               byteCount: size)
-                        if removeStagedSources { stagedSources.append((url, digest, draft.bookID)) }
+                        if removeStagedSources { ImportService.markStagedSourceHandled(url, matching: digest, bookID: draft.bookID) }
                     } catch {
                         failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                        if removeStagedSources, let stagedDigest {
+                            ImportService.markStagedSourceFailed(url, matching: stagedDigest, error: error)
+                        }
                     }
                 }
-                return ImportOutcome(drafts: drafts, stagedSources: stagedSources,
-                                     duplicates: duplicates, failures: failures)
+                return ImportOutcome(imported: imported, duplicates: duplicates, failures: failures, importedID: importedID)
             }.value
-            let saved = insert(outcome.drafts)
-            if saved {
-                let sources = outcome.stagedSources
-                Task.detached(priority: .utility) {
-                    for source in sources { ImportService.markStagedSourceHandled(source.url, matching: source.digest, bookID: source.bookID) }
-                }
-            } else {
-                // 数据库没有接受这些书，清理本轮 prepare() 产生的私有副本；原文件仍在。
-                outcome.drafts.forEach(ImportService.discardPrepared)
-            }
-            importing = false
-            pendingDuplicates = outcome.duplicates
+            candidates.forEach { importingPaths.remove($0.path) }
+            activeImports -= 1
+            pendingDuplicates += outcome.duplicates
             presentNextDuplicate()
-            showImportResult(imported: saved ? outcome.drafts.count : 0,
-                             duplicates: outcome.duplicates.count,
-                             failures: outcome.failures)
+            if openWhenDone, outcome.imported == 1, outcome.duplicates.isEmpty, outcome.failures.isEmpty,
+               openedBook == nil, !showSettings, duplicatePrompt == nil, let id = outcome.importedID,
+               let book = try? context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.bookID == id })).first {
+                openedBook = book
+            } else {
+                showImportResult(imported: outcome.imported,
+                                 duplicates: outcome.duplicates.count,
+                                 failures: outcome.failures)
+            }
         }
     }
 
     private func scanInbox() async {
-        let existingBookIDs = Set(books.map(\.bookID))
-        let urls = await Task.detached(priority: .utility) { ImportService.inboxURLs(existingBookIDs: existingBookIDs) }.value
+        guard !scanning, !importing, duplicatePrompt == nil, pendingDuplicates.isEmpty else { return }
+        scanning = true
+        defer { scanning = false }
+        let urls = await Task.detached(priority: .utility) { ImportService.inboxURLs() }.value
         importURLs(urls, removeStagedSources: true)
     }
 
@@ -418,7 +464,7 @@ struct BookshelfView: View {
         do {
             let importedBooks = drafts.map { d in
                 Book(bookID: d.bookID, title: d.title, author: d.author,
-                     ext: d.ext, totalUnits: d.totalUnits)
+                     ext: d.ext, totalUnits: d.totalUnits, textLayout: d.textLayout)
             }
             try BookImportTransaction.insert(importedBooks, in: context.container)
             return true
@@ -448,6 +494,24 @@ struct BookshelfView: View {
         } catch {
             errorText = String(format: String(localized: "%@ was removed from the bookshelf, but some local files could not be cleaned up: %@."),
                                title, error.localizedDescription)
+        }
+    }
+
+    private func rename() {
+        guard let book = bookPendingRename else { return }
+        bookPendingRename = nil
+        let name = String(renameText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        guard !name.isEmpty, name != book.title else { return }
+        let oldTitle = book.title, oldTextTitle = book.textTitle
+        if book.format == .txt, book.textTitle.isEmpty { book.textTitle = oldTitle }
+        book.title = name
+        do {
+            try context.save()
+        } catch {
+            book.title = oldTitle
+            book.textTitle = oldTextTitle
+            errorText = String(format: String(localized: "The bookshelf could not be updated. The original files were kept: %@"),
+                               error.localizedDescription)
         }
     }
 
@@ -499,7 +563,7 @@ struct BookshelfView: View {
         let stagedSourceToRemove = duplicatePrompt.stagedSourceToRemove
         let digest = duplicatePrompt.digest
         self.duplicatePrompt = nil
-        importing = true
+        activeImports += 1
         Task {
             var savedBookID: String?
             defer {
@@ -507,7 +571,7 @@ struct BookshelfView: View {
                 if let savedBookID, let stagedSource = stagedSourceToRemove {
                     Task.detached(priority: .utility) { ImportService.markStagedSourceHandled(stagedSource, matching: digest, bookID: savedBookID) }
                 }
-                importing = false
+                activeImports -= 1
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(500))
                     presentNextDuplicate()
@@ -528,7 +592,7 @@ struct BookshelfView: View {
     private func skipDuplicate() {
         guard let duplicatePrompt else { return }
         // Skip 表示用户没有确认处理 Finder 暂存件，保留原件以免误删；仅删我们自己的选择副本。
-        ImportService.discardStagedDuplicate(duplicatePrompt.stagedURL)
+        discardDuplicateStaging(duplicatePrompt)
         self.duplicatePrompt = nil
     }
 
@@ -610,7 +674,7 @@ private struct CoverImage: View {
 
     var body: some View {
         ZStack {
-            if let img = UIImage(contentsOfFile: book.coverURL.path) {
+            if let img = Self.thumbnail(for: book) {
                 Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
             } else {
                 LinearGradient(colors: [Color.accentColor.opacity(0.55), Color.accentColor.opacity(0.85)],
@@ -628,6 +692,21 @@ private struct CoverImage: View {
                 .padding(8)
             }
         }
+    }
+
+    private static let thumbnails = NSCache<NSString, UIImage>()
+
+    private static func thumbnail(for book: Book) -> UIImage? {
+        let key = book.bookID as NSString
+        if let cached = thumbnails.object(forKey: key) { return cached }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: 600]
+        guard let source = CGImageSourceCreateWithURL(book.coverURL as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let thumbnail = UIImage(cgImage: image)
+        thumbnails.setObject(thumbnail, forKey: key)
+        return thumbnail
     }
 }
 

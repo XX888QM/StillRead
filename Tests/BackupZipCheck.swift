@@ -170,6 +170,19 @@ do {
 } catch {}
 assert(!fm.fileExists(atPath: oversizedManifestOut.path), "超大 manifest 拒绝后不应留下恢复目录")
 
+let descriptor = tmp.appendingPathComponent("descriptor.stillreadbackup")
+var descriptorBytes = try Data(contentsOf: archive)
+descriptorBytes[6] |= 0x08
+descriptorBytes[central.lowerBound + 8] |= 0x08
+descriptorBytes.replaceSubrange(14..<18, with: Data(count: 4))
+try descriptorBytes.write(to: descriptor)
+let descriptorOut = tmp.appendingPathComponent("descriptor-out", isDirectory: true)
+do {
+    _ = try Zip.extract(descriptor, to: descriptorOut, limits: .backup, allowingName: allowed)
+    assertionFailure("备份包不接受 data descriptor 条目")
+} catch {}
+assert(!fm.fileExists(atPath: descriptorOut.path), "data descriptor 备份拒绝后不应留下恢复目录")
+
 print("✅ 全部通过：流式大文件恢复 / 白名单预检 / 重复和路径穿越拒绝 / local-central-CRC 校验 / 失败不留半成品")
 }
 }
