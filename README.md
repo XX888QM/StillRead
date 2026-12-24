@@ -95,3 +95,7 @@ Reader/
   PDFReaderView.swift    PDF 阅读器（PDFKit）
   ReaderSettings.swift   阅读设置（字号、主题等）
 ```
+
+## 许可
+
+源码可以看、学习、自己用和修改，**禁止商用**。许可证是 [PolyForm Noncommercial 1.0.0](LICENSE)。
