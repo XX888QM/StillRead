@@ -970,6 +970,8 @@ struct EpubReaderView: View {
         img, svg, image { max-width: 100% !important; height: auto !important; display: block; margin: 1.2em auto !important; }
         img.__inl { display: inline !important; margin: 0 !important; }
         table { max-width: 100% !important; }
+        body *:not(mark) { max-width: 100% !important; }
+        pre { white-space: pre-wrap !important; }
         """
     }
 }
