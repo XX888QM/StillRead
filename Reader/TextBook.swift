@@ -9,32 +9,51 @@ enum TextBook {
     private static let charsPerChapter = 6000
 
     private static let charsPerHeadedChapter = 20000
+    private static let maxTitleBytes = 4_096
 
     /// 返回切出来的章数
     @discardableResult
     static func build(from txtURL: URL, into cacheDir: URL, title: String, layout: Int = 0) throws -> Int {
-        let text = try readText(txtURL)
+        try Epub.open(fileURL: txtURL, cacheDir: cacheDir, title: title, textLayout: layout).chapters.count
+    }
+
+    static func render(from txtURL: URL, into cacheDir: URL, title: String, layout: Int) throws {
+        guard title.utf8.count <= maxTitleBytes else { throw CocoaError(.fileReadCorruptFile) }
+        let text = TextEncoding.decode(try Data(contentsOf: txtURL), legacy: layout < 2)
         let paragraphs = text
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+        let visible = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(.illegalCharacters).inverted
+        guard paragraphs.contains(where: { $0.rangeOfCharacter(from: visible) != nil }) else {
+            throw Epub.EpubError.noSpine
+        }
 
         let fm = FileManager.default
-        try? fm.removeItem(at: cacheDir)
         try fm.createDirectory(at: cacheDir.appendingPathComponent("META-INF"),
                                withIntermediateDirectories: true)
         try fm.createDirectory(at: cacheDir.appendingPathComponent("Text"),
                                withIntermediateDirectories: true)
 
-        let chapters = layout >= 1 ? headedChapters(paragraphs, title: title) ?? sizedChapters(paragraphs, title: title)
-                                   : sizedChapters(paragraphs, title: title)
+        let sections = layout >= 1 ? headedChapters(paragraphs, title: title) : nil
+        let limit = sections == nil ? charsPerChapter : charsPerHeadedChapter
+        let chapters = (sections ?? [(title, paragraphs)]).flatMap {
+            chunks($0, limit: limit, layout: layout)
+        }
 
         for (i, chapter) in chapters.enumerated() {
-            let body = chapter.paragraphs.map { "<p>\(escape($0))</p>" }.joined(separator: "\n")
+            var attributes = chapter.continuation ? " data-txt-continuation=\"1\"" : ""
+            if i + 1 < chapters.count, chapters[i + 1].continuation {
+                attributes += " data-txt-continues=\"1\""
+            }
+            let body = chapter.paragraphs.map { line in
+                let speech = layout >= 2 ? splitParagraph(line, limit: 500) : [line]
+                return "<p>" + speech.map(escape).joined(separator: "<br style=\"display:none\"/>") + "</p>"
+            }.joined(separator: "\n")
             let xhtml = """
             <?xml version="1.0" encoding="utf-8"?>
             <html xmlns="http://www.w3.org/1999/xhtml"><head><title>\(escape(title))</title></head>
-            <body>
+            <body\(attributes)>
             <h1>\(escape(chapter.heading))</h1>
             \(body)
             </body></html>
@@ -71,41 +90,56 @@ enum TextBook {
         """
         try Data(container.utf8).write(to: cacheDir.appendingPathComponent("META-INF/container.xml"))
         // Epub.open 靠这个标记文件判断"已经解包过"，写上它就不会再去当 zip 解一遍
-        fm.createFile(atPath: cacheDir.appendingPathComponent(".ok").path, contents: nil)
         // 上面写出的章节本来就是 UTF-8 且带声明，告诉 Epub.open 不用再转码
-        fm.createFile(atPath: cacheDir.appendingPathComponent(Epub.utf8Marker).path, contents: nil)
-        return chapters.count
+        try Data().write(to: cacheDir.appendingPathComponent(Epub.utf8Marker))
     }
 
     private typealias Chapter = (heading: String, paragraphs: [String])
 
-    private static func chunks(_ paragraphs: [String], limit: Int) -> [[String]] {
+    private struct Part {
+        var heading: String
+        var paragraphs: [String] = []
+        var continuation = false
+    }
+
+    private static func chunks(_ chapter: Chapter, limit: Int, layout: Int) -> [Part] {
         // 按字数把段落攒成章
-        var result: [[String]] = []
-        var current: [String] = []
+        var result = [Part(heading: chapter.heading)]
         var count = 0
-        for p in paragraphs {
-            current.append(p)
-            count += p.count
-            if count >= limit {
-                result.append(current)
-                current = []
-                count = 0
+        for paragraph in chapter.paragraphs {
+            let lines = layout >= 2 ? splitParagraph(paragraph, limit: limit) : [paragraph]
+            for (index, line) in lines.enumerated() {
+                let size = line.count
+                if index > 0 || count >= limit || (layout >= 2 && count > 0 && count + size > limit) {
+                    result.append(Part(heading: chapter.heading, continuation: index > 0))
+                    count = 0
+                }
+                result[result.count - 1].paragraphs.append(line)
+                count += size
             }
         }
-        if !current.isEmpty { result.append(current) }
+        if result.count > 1 {
+            for i in result.indices {
+                result[i].heading += " (\(i + 1)/\(result.count))"
+            }
+        }
         return result
     }
 
-    private static func numbered(_ heading: String, _ parts: [[String]]) -> [Chapter] {
-        parts.enumerated().map { i, part in
-            (parts.count > 1 ? "\(heading) (\(i + 1)/\(parts.count))" : heading, part)
+    private static func splitParagraph(_ line: String, limit: Int) -> [String] {
+        if line.utf8.count <= limit { return [line] }
+        var remaining = line[...]
+        var parts: [String] = []
+        while let cut = remaining.index(remaining.startIndex, offsetBy: limit, limitedBy: remaining.endIndex),
+              cut < remaining.endIndex {
+            let prefix = remaining[..<cut].suffix(limit / 2)
+            let boundary = prefix.lastIndex { "。！？!?；;.".contains($0) } ?? prefix.lastIndex(where: \.isWhitespace)
+            let end = boundary.map { remaining.index(after: $0) } ?? cut
+            parts.append(String(remaining[..<end]))
+            remaining = remaining[end...]
         }
-    }
-
-    private static func sizedChapters(_ paragraphs: [String], title: String) -> [Chapter] {
-        let parts = chunks(paragraphs, limit: charsPerChapter)
-        return parts.isEmpty ? [(title, [title])] : numbered(title, parts)
+        parts.append(String(remaining))
+        return parts
     }
 
     private static func headedChapters(_ paragraphs: [String], title: String) -> [Chapter]? {
@@ -140,15 +174,11 @@ enum TextBook {
                 i += 1
             }
         }
-        guard merged.count >= 2 else { return nil }
-        return merged.flatMap { section in
-            section.paragraphs.isEmpty ? [section]
-                : numbered(section.heading, chunks(section.paragraphs, limit: charsPerHeadedChapter))
-        }
+        return merged.count >= 2 ? merged : nil
     }
 
     static func isChapterHeading(_ line: String) -> Bool {
-        guard line.count <= 40, let last = line.last, !"。，；、,;".contains(last),
+        guard line.utf8.count <= maxTitleBytes, line.count <= 40, let last = line.last, !"。，；、,;".contains(last),
               line.first?.isLowercase != true else { return false }
         return line.range(of: headingPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
@@ -156,10 +186,6 @@ enum TextBook {
     private static let headingPattern = "^(第\\s*[0-9０-９零〇一二两三四五六七八九十百千万]+\\s*([章回](?![合？?！!])|[卷节集部篇话](?=$|[\\s:：．.·—-]))"
         + "|(序章|序言|前言|楔子|引子|尾声|后记|终章|番外)(?=$|[\\s:：．.·—-])"
         + "|chapter\\s+[0-9a-z]+\\b|(part|book)\\s+([0-9]+|[ivxlc]+)\\b|(prologue|epilogue)$)"
-
-    private static func readText(_ url: URL) throws -> String {
-        TextEncoding.decode(try Data(contentsOf: url))
-    }
 
     private static func escape(_ s: String) -> String {
         String(String.UnicodeScalarView(s.unicodeScalars.filter {
@@ -178,7 +204,7 @@ enum TextEncoding {
 
     /// 顺序：UTF-16 BOM → 严格 UTF-8 → 基本是 UTF-8 → 文件自己声明的编码 → GB18030 → Latin-1。
     /// 先信字节、后信声明：中文书里「声明 gb2312、实际存 UTF-8」很常见
-    static func decode(_ data: Data, declared: String? = nil) -> String {
+    static func decode(_ data: Data, declared: String? = nil, legacy: Bool = false) -> String {
         if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]),
            let s = String(data: data, encoding: .utf16) { return s }
         if let s = String(data: data, encoding: .utf8) { return s }
@@ -197,12 +223,12 @@ enum TextEncoding {
                let s = String(data: data, encoding: String.Encoding(
                    rawValue: CFStringConvertEncodingToNSStringEncoding(cf))) { return s }
         }
-        if let s = detected(data) { return s }
+        if let s = detected(data, legacy: legacy) { return s }
         if let s = String(data: data, encoding: gb18030) { return s }
         return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? lossy
     }
 
-    private static func detected(_ data: Data) -> String? {
+    private static func detected(_ data: Data, legacy: Bool) -> String? {
         var head = data.prefix(65_536)
         if head.count < data.count, let newline = head.lastIndex(of: 0x0A) { head = head.prefix(through: newline) }
         var high = 0, paired = 0, gbk = 0
@@ -216,10 +242,24 @@ enum TextEncoding {
                 || (0xA1...0xF7).contains(head[i]) && (0xA1...0xFE).contains(trail) { gbk += 1 }
             i += 2
         }
-        guard high >= 16, gbk * 10 < high * 9 else { return nil }
+        let ambiguous = high < 16 || gbk * 10 >= high * 9
+        if legacy && ambiguous { return nil }
         let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
             CFStringEncoding(CFStringEncodings.big5.rawValue)))
-        let candidates = [gb18030, big5, .shiftJIS, .windowsCP1252]
+        if ambiguous, let gbText = String(data: head, encoding: gb18030),
+           let big5Text = String(data: head, encoding: big5) {
+            func headings(_ text: String) -> Int {
+                text.split(whereSeparator: \.isNewline).count {
+                    TextBook.isChapterHeading($0.trimmingCharacters(in: .whitespaces))
+                }
+            }
+            let gbHeadings = headings(gbText), big5Headings = headings(big5Text)
+            if gbHeadings != big5Headings {
+                return gbHeadings > big5Headings ? nil : String(data: data, encoding: big5)
+            }
+        }
+        let candidates = ambiguous
+            ? [big5, gb18030] : [gb18030, big5, .shiftJIS, .windowsCP1252]
         let found = NSString.stringEncoding(for: head, encodingOptions: [
             .suggestedEncodingsKey: candidates.map { NSNumber(value: $0.rawValue) },
             .useOnlySuggestedEncodingsKey: true,

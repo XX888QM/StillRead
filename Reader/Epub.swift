@@ -8,16 +8,40 @@ struct Epub {
         var mediaType = ""
     }
 
+    struct TOCEntry {
+        let title: String
+        let chapterIndex: Int
+        let anchor: String?
+    }
+
     let root: URL          // 解包目录
     let title: String
     let author: String
     let coverURL: URL?
     let chapters: [Chapter]
+    let toc: [TOCEntry]
+    private let indexFiles: [URL]
+    private let resources: [String: URL]
+    private var resourceVersions: [String] {
+        resources.values.compactMap { ContentFingerprint.version(of: $0) }.sorted()
+    }
+    private(set) var sourceDigest: String?
+
+    private struct CacheRecord: Codable {
+        var version: String
+        let digest: String
+        let layout: Int
+        let title: String
+        let files: [String]
+        let resources: [String]
+    }
 
     enum EpubError: Error, LocalizedError {
         case noContainer
         case noSpine
         case drmProtected
+        case invalidPackage
+        case sourceChanged
 
         var errorDescription: String? {
             switch self {
@@ -27,35 +51,161 @@ struct Epub {
                 return NSLocalizedString("This book has no readable chapters.", comment: "")
             case .drmProtected:
                 return NSLocalizedString("This book is protected by DRM and can't be opened.", comment: "")
+            case .invalidPackage:
+                return NSLocalizedString("Not a valid EPUB or ZIP file.", comment: "")
+            case .sourceChanged:
+                return NSLocalizedString("The book has changed. Restore the original file to keep your reading position and marks.", comment: "")
             }
         }
     }
 
     /// 打开一本书。cacheDir 里已经解过就直接用；缓存被系统清掉了就按格式重新生成。
     /// TXT 一定要走 TextBook 重转，拿 zip 解码器去解纯文本只会报"文件无效"，书就打不开了
-    static func open(fileURL: URL, cacheDir: URL, title: String = "", textLayout: Int = 0) throws -> Epub {
+    static func open(fileURL: URL, cacheDir: URL, title: String = "", textLayout: Int = 0,
+                     expectedChapterCount: Int? = nil, expectedDigest: String? = nil) throws -> Epub {
         openLock.lock()
         defer { openLock.unlock() }
         let fm = FileManager.default
         let marker = cacheDir.appendingPathComponent(".ok")
         let isTXT = fileURL.pathExtension.lowercased() == "txt"
-        // 老版本按错编码转出来的 TXT 缓存里已经是乱码了，没有新标记就重转一次
-        if isTXT, !fm.fileExists(atPath: cacheDir.appendingPathComponent(utf8Marker).path) {
-            try? fm.removeItem(at: marker)
+        let source = ContentFingerprint.version(of: fileURL)
+        let stamp = try? Data(contentsOf: marker)
+        let record = stamp.flatMap { try? JSONDecoder().decode(CacheRecord.self, from: $0) }
+        let legacy = stamp.flatMap { legacyVersion($0, layout: textLayout) }
+        let name = isTXT ? (title.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : title) : ""
+        let adopting = expectedChapterCount != nil && expectedDigest == nil
+        let digest: String?
+        if let source, adopting || source != record?.version || (expectedDigest != nil && expectedDigest != record?.digest) {
+            digest = try ContentFingerprint.digest(of: fileURL)
+        } else {
+            digest = record?.digest
         }
-        if !fm.fileExists(atPath: marker.path) {
-            try? fm.removeItem(at: cacheDir)
+        if let expectedDigest, let digest, expectedDigest != digest { throw EpubError.sourceChanged }
+        if adopting, let source, let record, record.version != source, record.digest != digest,
+           record.digest.count == 64, record.digest.allSatisfy(\.isHexDigit) { throw EpubError.sourceChanged }
+        func checked(_ epub: Epub) throws -> Epub {
+            guard ContentFingerprint.version(of: fileURL) == source else { throw CocoaError(.fileReadUnknown) }
+            guard epub.chapters.count >= (expectedChapterCount ?? 0) else { throw EpubError.sourceChanged }
+            var result = epub
+            result.sourceDigest = source == nil ? expectedDigest : digest
+            return result
+        }
+        // 老版本按错编码转出来的 TXT 缓存里已经是乱码了，没有新标记就重转一次
+        let utf8 = ContentFingerprint.version(of: cacheDir.appendingPathComponent(utf8Marker)) != nil
+        var fallback: Epub?
+        if var record, record.digest == digest, record.layout == textLayout,
+           source == nil || (utf8 && (title.isEmpty || record.title == name)),
+           let epub = try? parse(root: cacheDir), (try? epub.fileVersions()) == record.files {
+            let result = try checked(epub)
+            if source == nil || epub.resourceVersions == record.resources {
+                if let source, source != record.version {
+                    record.version = source
+                    try? JSONEncoder().encode(record).write(to: marker, options: .atomic)
+                }
+                return result
+            }
+            fallback = result
+        }
+        guard let source, let digest else {
+            guard legacy != nil else { throw CocoaError(.fileReadNoSuchFile) }
+            let epub = try parse(root: cacheDir)
+            if !utf8 { try normalizeEncoding(of: epub.chapters, in: cacheDir) }
+            return try checked(epub)
+        }
+        let legacyChanged = legacy.map { !$0.isEmpty && !source.hasPrefix($0 + ":") } ?? false
+        do {
+            let parent = cacheDir.deletingLastPathComponent()
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            let workspace = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                       appropriateFor: parent, create: true)
+            defer { try? fm.removeItem(at: workspace) }
+            let target = workspace.appendingPathComponent("book", isDirectory: true)
             if isTXT {
-                let name = title.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : title
-                try TextBook.build(from: fileURL, into: cacheDir, title: name, layout: textLayout)
+                try TextBook.render(from: fileURL, into: target, title: name, layout: textLayout)
             } else {
-                try Zip.extract(fileURL, to: cacheDir)
-                fm.createFile(atPath: marker.path, contents: nil)
+                try Zip.extract(fileURL, to: target)
+                guard !fm.fileExists(atPath: target.appendingPathComponent(".ok").path),
+                      !fm.fileExists(atPath: target.appendingPathComponent(utf8Marker).path)
+                else { throw EpubError.invalidPackage }
+            }
+            let epub = try parse(root: target)
+            if !isTXT { try normalizeEncoding(of: epub.chapters, in: target) }
+            if adopting, record == nil, legacyChanged || !isTXT || utf8 || textLayout >= 2 {
+                if let previous = try? parse(root: cacheDir) {
+                    if legacyChanged || previous.chapters.count >= (expectedChapterCount ?? 0) {
+                        guard try previous.matches(epub, isTXT: isTXT) else { throw EpubError.sourceChanged }
+                    }
+                } else if legacyChanged {
+                    throw EpubError.sourceChanged
+                }
+            }
+            let current = CacheRecord(version: source, digest: digest, layout: textLayout,
+                                      title: name, files: try epub.fileVersions(), resources: epub.resourceVersions)
+            try JSONEncoder().encode(current).write(to: target.appendingPathComponent(".ok"), options: .atomic)
+            _ = try checked(epub)
+            if fm.fileExists(atPath: cacheDir.path) {
+                _ = try fm.replaceItemAt(cacheDir, withItemAt: target)
+            } else {
+                try fm.moveItem(at: target, to: cacheDir)
+            }
+            return try checked(parse(root: cacheDir))
+        } catch {
+            guard isOutOfSpace(error) else { throw error }
+            if let fallback { return try checked(fallback) }
+            guard legacy != nil, !legacyChanged,
+                  (!isTXT || utf8), let epub = try? parse(root: cacheDir) else { throw error }
+            var result = try checked(epub)
+            result.sourceDigest = expectedDigest
+            return result
+        }
+    }
+
+    private func matches(_ rebuilt: Epub, isTXT: Bool) throws -> Bool {
+        guard chapters.count == rebuilt.chapters.count else { return false }
+        for (name, old) in resources {
+            if let new = rebuilt.resources[name], try Self.isFile(old), try Self.isFile(new),
+               !FileManager.default.contentsEqual(atPath: old.path, andPath: new.path) { return false }
+        }
+        return try Swift.zip(chapters, rebuilt.chapters).allSatisfy { old, new in
+            if FileManager.default.contentsEqual(atPath: old.url.path, andPath: new.url.path) { return true }
+            guard !old.mediaType.lowercased().hasPrefix("image/"), !new.mediaType.lowercased().hasPrefix("image/") else {
+                return false
+            }
+            return try autoreleasepool {
+                let oldData = try Data(contentsOf: old.url)
+                let newData = try Data(contentsOf: new.url)
+                if oldData.count < newData.count, newData.starts(with: oldData),
+                   newData.suffix(128).contains(Data("</html>".utf8)),
+                   !oldData.suffix(128).contains(Data("</html>".utf8)) { return true }
+                guard isTXT else { return Self.normalizedHTML(oldData) == newData }
+                func body(_ data: Data) -> String {
+                    String(decoding: data, as: UTF8.self).replacingOccurrences(of: #"<body\b[^>]*>"#,
+                                                                              with: "<body>", options: .regularExpression)
+                }
+                return body(oldData) == body(newData)
             }
         }
-        let epub = try parse(root: cacheDir)
-        normalizeEncoding(of: epub.chapters, in: cacheDir)
-        return epub
+    }
+
+    private static func legacyVersion(_ stamp: Data, layout: Int) -> String? {
+        if stamp.isEmpty { return "" }
+        let parts = String(decoding: stamp, as: UTF8.self).split(separator: ":", maxSplits: 6,
+                                                                omittingEmptySubsequences: false)
+        guard parts.count == 7, Int(parts[5]) == layout,
+              parts.prefix(5).allSatisfy({ Int64($0) != nil }) else { return nil }
+        return parts.prefix(5).joined(separator: ":")
+    }
+
+    private static func isOutOfSpace(_ error: Error) -> Bool {
+        if case Zip.ZipError.insufficientBookSpace = error { return true }
+        return (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC
+    }
+
+    private func fileVersions() throws -> [String] {
+        try (indexFiles + chapters.map(\.url)).map { url in
+            guard let version = ContentFingerprint.version(of: url) else { throw EpubError.invalidPackage }
+            return version
+        }
     }
 
     private static let openLock = NSLock()
@@ -63,50 +213,65 @@ struct Epub {
     /// 章节已统一成 UTF-8 的标记。老缓存没有它，下次打开会补转一次，已经乱码的书不用重新导入
     static let utf8Marker = ".utf8"
 
+    private static func normalizedHTML(_ data: Data) -> Data {
+        let html = TextEncoding.decode(data, declared: TextEncoding.declaredCharset(in: data))
+        return Data(TextEncoding.declaringUTF8(html).utf8)
+    }
+
     /// 章节统一转成 UTF-8 并写明编码。.html 章节常常不写 charset，中文系统下 WebView
     /// 会默认按 GBK 读，UTF-8 正文就整页乱码；也有书声明 gb2312、实际存的是 UTF-8。
     /// 按字节判断真实编码再转，只转一次
-    private static func normalizeEncoding(of chapters: [Chapter], in root: URL) {
-        let fm = FileManager.default
+    private static func normalizeEncoding(of chapters: [Chapter], in root: URL) throws {
         let marker = root.appendingPathComponent(utf8Marker)
-        guard !fm.fileExists(atPath: marker.path) else { return }
         for url in Set(chapters.filter { !$0.mediaType.lowercased().hasPrefix("image/") }.map(\.url)) {
-            autoreleasepool {
-                guard let data = try? Data(contentsOf: url) else { return }
-                let html = TextEncoding.decode(data, declared: TextEncoding.declaredCharset(in: data))
-                let fixed = Data(TextEncoding.declaringUTF8(html).utf8)
-                if fixed != data { try? fixed.write(to: url, options: .atomic) }
+            try autoreleasepool {
+                let data = try Data(contentsOf: url)
+                let fixed = normalizedHTML(data)
+                if fixed != data { try fixed.write(to: url, options: .atomic) }
             }
         }
-        fm.createFile(atPath: marker.path, contents: nil)
+        try Data().write(to: marker, options: .atomic)
     }
 
     static func parse(root: URL) throws -> Epub {
         let container = root.appendingPathComponent("META-INF/container.xml")
-        guard let containerData = try? Data(contentsOf: container),
-              let opfPath = XML.attribute(in: containerData, element: "rootfile", attr: "full-path"),
-              let opfURL = contained(root.appendingPathComponent(decodePath(opfPath)), in: root)
+        guard try isFile(container),
+              let opfPath = XML.attribute(in: try Data(contentsOf: container), element: "rootfile", attr: "full-path"),
+              let opfURL = contained(root.appendingPathComponent(decodePath(opfPath)), in: root),
+              try isFile(opfURL)
         else { throw EpubError.noContainer }
 
         let opfDir = opfURL.deletingLastPathComponent()
         func file(_ href: String) -> URL? {
-            contained(opfDir.appendingPathComponent(decodePath(href)), in: root)
+            guard URL(string: href)?.scheme == nil, !href.hasPrefix("//") else { return nil }
+            return contained(opfDir.appendingPathComponent(decodePath(href)), in: root)
         }
-        guard let opfData = try? Data(contentsOf: opfURL) else { throw EpubError.noContainer }
-
-        let opf = OPF.parse(opfData)
+        var indexFiles = [container, opfURL]
+        let opf = try OPF.parse(Data(contentsOf: opfURL))
         guard !opf.spine.isEmpty else { throw EpubError.noSpine }
 
         // spine -> 文件
-        var files: [(id: String, href: String, mediaType: String, url: URL)] = []
-        for id in opf.spine {
-            guard let item = opf.manifest[id], let url = file(item.href),
-                  FileManager.default.fileExists(atPath: url.path) else { continue }
-            files.append((id, item.href, item.mediaType, url))
+        var files: [(mediaType: String, url: URL)] = []
+        for (position, id) in opf.spine.enumerated() {
+            guard !id.isEmpty, let item = opf.manifest[id] else {
+                if opf.nonLinear.contains(position) { continue }
+                throw EpubError.invalidPackage
+            }
+            guard let url = file(item.href) else { continue }
+            if url.deletingLastPathComponent().standardized.path == root.standardized.path,
+               [".ok", utf8Marker].contains(url.lastPathComponent.lowercased()) { throw EpubError.invalidPackage }
+            guard try isFile(url) else {
+                if opf.nonLinear.contains(position) { continue }
+                throw EpubError.invalidPackage
+            }
+            files.append((item.mediaType, url))
         }
         guard !files.isEmpty else { throw EpubError.noSpine }
 
-        if let encryption = try? Data(contentsOf: root.appendingPathComponent("META-INF/encryption.xml")) {
+        let encryptionURL = root.appendingPathComponent("META-INF/encryption.xml")
+        if try isFile(encryptionURL) {
+            indexFiles.append(encryptionURL)
+            let encryption = try Data(contentsOf: encryptionURL)
             let spinePaths = Set(files.map { $0.url.standardizedFileURL.path })
             let encrypted = XML.attributes(in: encryption, element: "CipherReference", attr: "URI")
                 .map { root.appendingPathComponent(decodePath($0)).standardizedFileURL.path }
@@ -114,26 +279,45 @@ struct Epub {
         }
 
         // 目录：先 nav.xhtml（EPUB3），没有再找 toc.ncx（EPUB2）
-        var titles: [String: String] = [:]   // href(归一化) -> 标题
+        let paths = Set(files.map { normalize($0.url) })
+        var titles: [String: [(title: String, anchor: String?)]] = [:]   // href(归一化) -> 标题
         if let navID = opf.navID, let nav = opf.manifest[navID],
-           let navURL = file(nav.href), let d = try? Data(contentsOf: navURL) {
-            merge(NavParser.parse(d), into: &titles, relativeTo: nav.href)
+           let navURL = file(nav.href), try isFile(navURL) {
+            indexFiles.append(navURL)
+            let parsed = NavParser.parse(try Data(contentsOf: navURL))
+            if let base = parsed.base {
+                if !base.hasPrefix("/"), URL(string: base)?.scheme == nil,
+                   let url = URL(string: base, relativeTo: navURL)?.absoluteURL {
+                    merge(parsed.entries, into: &titles, relativeTo: url, paths: paths)
+                }
+            } else {
+                merge(parsed.entries, into: &titles, relativeTo: navURL, paths: paths)
+            }
         }
         if titles.isEmpty {
             let ncxItem = opf.ncxID.flatMap { opf.manifest[$0] }
                 ?? opf.manifest.values.first { $0.href.lowercased().hasSuffix(".ncx") }
-            if let ncx = ncxItem, let ncxURL = file(ncx.href), let d = try? Data(contentsOf: ncxURL) {
-                merge(NCXParser.parse(d), into: &titles, relativeTo: ncx.href)
+            if let ncx = ncxItem, let ncxURL = file(ncx.href), try isFile(ncxURL) {
+                indexFiles.append(ncxURL)
+                merge(NCXParser.parse(try Data(contentsOf: ncxURL)), into: &titles, relativeTo: ncxURL, paths: paths)
             }
         }
 
         let sectionFormat = NSLocalizedString("Section %lld", comment: "fallback chapter name")
+        var toc: [TOCEntry] = []
         let chapters = files.enumerated().map { i, f in
-            Chapter(title: titles[normalize(f.href)]
-                        ?? headingTitle(of: f.url, bookTitle: opf.title)
-                        ?? String(format: sectionFormat, i + 1),
-                    url: f.url,
-                    mediaType: f.mediaType)
+            let entries = titles[normalize(f.url)]
+            let title: String
+            if let first = entries?.first, let last = entries?.last, first.title != last.title {
+                title = first.title + " – " + last.title
+            } else {
+                title = entries?.first?.title ?? headingTitle(of: f.url, bookTitle: opf.title)
+                    ?? String(format: sectionFormat, i + 1)
+            }
+            for entry in entries ?? [(title, nil)] {
+                toc.append(TOCEntry(title: entry.title, chapterIndex: i, anchor: entry.anchor))
+            }
+            return Chapter(title: title, url: f.url, mediaType: f.mediaType)
         }
 
         // 封面
@@ -148,19 +332,40 @@ struct Epub {
                 .min { nameLength($0.value) != nameLength($1.value)
                     ? nameLength($0.value) < nameLength($1.value) : $0.key < $1.key }?.value
         var cover = coverItem.flatMap { file($0.href) }
-        if let c = cover, !FileManager.default.fileExists(atPath: c.path) { cover = nil }
+        if let c = cover, (try? isFile(c)) != true { cover = nil }
+        var resources: [String: URL] = [:]
+        for item in opf.manifest.values {
+            let type = item.mediaType.lowercased()
+            guard type.hasPrefix("image/") || type == "text/css",
+                  let url = file(item.href) else { continue }
+            resources[String(url.path.dropFirst(root.standardized.path.count))] = url
+        }
 
         return Epub(root: root,
                     title: opf.title.isEmpty ? NSLocalizedString("Untitled", comment: "") : opf.title,
                     author: opf.author,
                     coverURL: cover,
-                    chapters: chapters)
+                    chapters: chapters,
+                    toc: toc,
+                    indexFiles: indexFiles,
+                    resources: resources)
     }
 
     // MARK: - 路径归一化
 
     private static func contained(_ url: URL, in root: URL) -> URL? {
-        url.standardizedFileURL.path.hasPrefix(root.standardizedFileURL.path + "/") ? url : nil
+        let path = url.standardized
+        guard !path.path.contains("\0"), path.path.hasPrefix(root.standardized.path + "/") else { return nil }
+        return path
+    }
+
+    private static func isFile(_ url: URL) throws -> Bool {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            if errno == ENOENT || errno == ENOTDIR { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return info.st_mode & S_IFMT == S_IFREG && info.st_size > 0
     }
 
     static func decodePath(_ s: String) -> String {
@@ -169,18 +374,22 @@ struct Epub {
     }
 
     /// 目录里的 href 和 manifest 里的 href 可能带不同前缀，统一成文件名比对
-    private static func normalize(_ href: String) -> String {
-        decodePath(href).split(separator: "/").last.map(String.init)?.lowercased() ?? href.lowercased()
+    private static func normalize(_ url: URL) -> String {
+        url.standardizedFileURL.path
     }
 
     private static func merge(_ toc: [(href: String, title: String)],
-                             into dict: inout [String: String],
-                             relativeTo tocHref: String) {
+                             into dict: inout [String: [(title: String, anchor: String?)]],
+                             relativeTo document: URL, paths: Set<String>) {
         for entry in toc {
-            let key = normalize(entry.href)
             let t = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !t.isEmpty, dict[key] == nil else { continue }
-            dict[key] = t
+            guard !t.isEmpty, !entry.href.isEmpty, !entry.href.hasPrefix("/"),
+                  URL(string: entry.href)?.scheme == nil,
+                  let target = URL(string: entry.href, relativeTo: document)?.absoluteURL else { continue }
+            let key = normalize(target)
+            guard paths.contains(key) else { continue }
+            let anchor = target.fragment?.removingPercentEncoding
+            dict[key, default: []].append((t, anchor == "" ? nil : anchor))
         }
     }
 }
@@ -215,13 +424,102 @@ extension Epub {
     /// 定位的，Swift 这边数一套、页面里数另一套，就会跳错地方
     /// ponytail: 只解码最常见的几个实体，不上完整实体表；真遇到冷门实体最多影响一次定位，不会崩
     static func plainText(from html: String, tagReplacement: String = " ") -> String {
-        var text = html
-        for tag in ["script", "style"] {
-            text = text.replacingOccurrences(of: "<\(tag)[^>]*>[\\s\\S]*?</\(tag)>",
-                                             with: " ", options: [.regularExpression, .caseInsensitive])
+        let text = visibleMarkup(html).replacingOccurrences(of: "<[^>]+>", with: tagReplacement,
+                                                            options: .regularExpression)
+        return collapseWhitespace(decodeEntities(text).replacingOccurrences(of: "\u{AD}", with: ""))
+    }
+
+    private static let element = try! NSRegularExpression(
+        pattern: #"<(/?)([a-zA-Z][\w:.-]*)((?:[^<>"']|"[^"]*"|'[^']*')*?)(/?)>"#)
+    private static let attribute = try! NSRegularExpression(
+        pattern: #"\s+([^\s=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?"#)
+
+    private enum Visibility { case visible, hidden, excluded }
+
+    private static func speechClasses(_ html: String) -> [String: String] {
+        let blocks = try! NSRegularExpression(pattern: #"<style\b[^>]*>([^<]*)</style\s*>"#, options: .caseInsensitive)
+        let source = html as NSString
+        var classes: [String: String] = [:]
+        for block in blocks.matches(in: html, range: NSRange(location: 0, length: source.length)) {
+            let css = source.substring(with: block.range(at: 1))
+            guard !css.contains("@") else { continue }
+            for rule in css.split(separator: "}") {
+                let pair = rule.split(separator: "{", maxSplits: 1)
+                guard pair.count == 2 else { continue }
+                let selector = pair[0].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard selector.range(of: #"^\.[\w-]+$"#, options: .regularExpression) != nil else { continue }
+                classes[String(selector.dropFirst()), default: ""] += pair[1].lowercased() + ";"
+            }
         }
-        text = text.replacingOccurrences(of: "<[^>]+>", with: tagReplacement, options: .regularExpression)
-        return collapseWhitespace(decodeEntities(text))
+        return classes
+    }
+
+    private static func visibility(_ text: String, attributes: NSRange, parent: Visibility,
+                                   classes: [String: String]) -> Visibility {
+        guard parent != .excluded, attributes.length > 0 else { return parent }
+        let source = text as NSString
+        var classStyle = "", inline = ""
+        for match in attribute.matches(in: text, range: attributes) {
+            let name = source.substring(with: match.range(at: 1)).lowercased()
+            if name == "hidden" { return .excluded }
+            guard name == "aria-hidden" || name == "style" || (name == "class" && !classes.isEmpty),
+                  let index = (2...4).first(where: { match.range(at: $0).location != NSNotFound }) else { continue }
+            let value = source.substring(with: match.range(at: index))
+            if name == "aria-hidden", value.lowercased() == "true" { return .excluded }
+            if name == "style" { inline = value.lowercased() }
+            if name == "class" {
+                classStyle = value.split(whereSeparator: \.isWhitespace).compactMap { classes[String($0)] }.joined()
+            }
+        }
+        var removed = false, result = parent
+        for declaration in (classStyle + inline).split(separator: ";") {
+            let parts = declaration.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+            let property = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let style = parts[1].prefix { $0 != "!" }.trimmingCharacters(in: .whitespacesAndNewlines)
+            if property == "display" { removed = style == "none" }
+            if property == "visibility" {
+                if style == "visible" { result = .visible }
+                if style == "hidden" || style == "collapse" { result = .hidden }
+            }
+        }
+        return removed ? .excluded : result
+    }
+
+    private static func visibleMarkup(_ html: String, speech: Bool = false) -> String {
+        let text = html.replacingOccurrences(of: #"<(script|style)\b[^>]*>[\s\S]*?</\1\s*>|<!--[\s\S]*?-->"#,
+                                             with: speech ? " " : "", options: [.regularExpression, .caseInsensitive])
+        let classes = speech ? speechClasses(html) : [:]
+        guard !classes.isEmpty || text.range(of: #"hidden|display\s*:|visibility\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil
+        else { return text }
+        let source = text as NSString
+        var stack: [(name: String, state: Visibility)] = []
+        var start = 0, output = ""
+        element.enumerateMatches(in: text, range: NSRange(location: 0, length: source.length)) { match, _, _ in
+            guard let match else { return }
+            let name = source.substring(with: match.range(at: 2)).lowercased()
+            let closing = match.range(at: 1).length > 0
+            let parent = stack.last?.state ?? .visible
+            if closing {
+                guard let index = stack.lastIndex(where: { $0.name == name }) else { return }
+                stack.removeSubrange(index...)
+            } else {
+                guard match.range(at: 4).length == 0,
+                      !["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"].contains(name)
+                else { return }
+                let state = visibility(text, attributes: match.range(at: 3), parent: parent, classes: classes)
+                if !stack.isEmpty || state != .visible { stack.append((name, state)) }
+            }
+            let next = stack.last?.state ?? .visible
+            let boundary = closing ? NSMaxRange(match.range) : match.range.location
+            if parent == .visible, next != .visible {
+                output += source.substring(with: NSRange(location: start, length: boundary - start))
+            } else if parent != .visible, next == .visible {
+                start = boundary
+            }
+        }
+        if (stack.last?.state ?? .visible) == .visible { output += source.substring(from: start) }
+        return output
     }
 
     private static let namedEntities: [String: String] = [
@@ -279,11 +577,9 @@ extension Epub {
     /// 章节按块级元素切成段落，给朗读用。WebView 在后台会被系统挂起，
     /// 锁屏听书跨章时只能靠这里在 Swift 侧直接取下一章的文字
     static func paragraphs(from html: String) -> [String] {
-        var text = html
-        for tag in ["head", "script", "style"] {
-            text = text.replacingOccurrences(of: "<\(tag)\\b[^>]*>[\\s\\S]*?</\(tag)>", with: " ",
-                                             options: [.regularExpression, .caseInsensitive])
-        }
+        var text = visibleMarkup(html, speech: true)
+            .replacingOccurrences(of: #"<head\b[^>]*>[\s\S]*?</head>"#, with: "",
+                                  options: [.regularExpression, .caseInsensitive])
         // 换行在 HTML 里只是空白，先压掉，免得一段话被源码里的折行切碎
         text = text.replacingOccurrences(of: "[\\r\\n]+", with: " ", options: .regularExpression)
         text = text.replacingOccurrences(of: "</?(p|div|h[1-6]|li|blockquote|br|tr|section|article)\\b[^>]*>",
@@ -324,6 +620,8 @@ struct SearchHit: Identifiable, Equatable {
     let chapterTitle: String
     let occurrence: Int
     let snippet: String
+    var chapterSuffix: String?
+    var skip = 0
 }
 
 /// 搜索结果跳转用：跳到哪一章的第几次出现
@@ -331,6 +629,8 @@ struct SearchJump: Equatable {
     let id = UUID()
     let query: String
     let occurrence: Int
+    var fromEnd = false
+    var skip = 0
 }
 
 extension Epub {
@@ -339,39 +639,12 @@ extension Epub {
     /// 搜下来是毫秒级；真要搜几百兆的书再上索引
     static func search(_ query: String, in chapters: [Chapter], limit: Int = 300) -> [SearchHit] {
         // 查询串也要按同一口径折叠空白，不然「a  b」在正文里永远搜不到
-        let q = collapseWhitespace(query).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 1 else { return [] }
-        var hits: [SearchHit] = []
-
-        for (index, chapter) in chapters.enumerated() {
-            let full = autoreleasepool { () -> Bool in
-                guard let data = try? Data(contentsOf: chapter.url),
-                      let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
-                else { return false }
-                let body = html.replacingOccurrences(of: "<head\\b[^>]*>[\\s\\S]*?</head>", with: "",
-                                                     options: [.regularExpression, .caseInsensitive])
-                let text = plainText(from: body, tagReplacement: "")
-                var searchRange = text.startIndex..<text.endIndex
-                var occurrence = 0
-                while let found = text.range(of: q, options: .caseInsensitive, range: searchRange) {
-                    hits.append(SearchHit(query: q,
-                                          chapterIndex: index,
-                                          chapterTitle: chapter.title,
-                                          occurrence: occurrence,
-                                          snippet: snippet(text, around: found)))
-                    occurrence += 1
-                    searchRange = found.upperBound..<text.endIndex
-                    if hits.count >= limit { return true }
-                }
-                return false
-            }
-            if full { break }
-        }
-        return hits
+        var search = BookSearch(query, in: chapters)
+        return search.next(limit: limit)
     }
 
     /// 命中前后各留 40 个字符当上下文
-    private static func snippet(_ text: String, around range: Range<String.Index>) -> String {
+    static func snippet(_ text: String, around range: Range<String.Index>) -> String {
         let pad = 40
         let start = text.index(range.lowerBound, offsetBy: -pad, limitedBy: text.startIndex) ?? text.startIndex
         let end = text.index(range.upperBound, offsetBy: pad, limitedBy: text.endIndex) ?? text.endIndex
@@ -391,16 +664,17 @@ struct OPF {
     var author = ""
     var manifest: [String: Item] = [:]
     var spine: [String] = []
+    var nonLinear: Set<Int> = []
     var coverID: String?
     var navID: String?
     var ncxID: String?
 
-    static func parse(_ data: Data) -> OPF {
+    static func parse(_ data: Data) throws -> OPF {
         let p = XMLParser(data: data)
         let d = OPFDelegate()
         p.shouldProcessNamespaces = false
         p.delegate = d
-        p.parse()
+        guard p.parse() || d.spineComplete else { throw Epub.EpubError.invalidPackage }
         var opf = d.result
         // <meta name="cover" content="cover-id">
         if opf.coverID == nil { opf.coverID = d.metaCoverID }
@@ -411,6 +685,7 @@ struct OPF {
 private final class OPFDelegate: NSObject, XMLParserDelegate {
     var result = OPF()
     var metaCoverID: String?
+    var spineComplete = false
     private var text = ""
     private var current = ""
 
@@ -429,8 +704,10 @@ private final class OPFDelegate: NSObject, XMLParserDelegate {
             if props.contains("nav") { result.navID = id }
             if (attr["media-type"] ?? "").contains("dtbncx") { result.ncxID = id }
         case "itemref":
-            if let idref = attr["idref"] { result.spine.append(idref) }
+            if attr["linear"]?.lowercased() == "no" { result.nonLinear.insert(result.spine.count) }
+            result.spine.append(attr["idref"] ?? "")
         case "spine":
+            spineComplete = false
             if let toc = attr["toc"] { result.ncxID = toc }
         case "meta":
             if attr["name"]?.lowercased() == "cover" { metaCoverID = attr["content"] }
@@ -445,6 +722,7 @@ private final class OPFDelegate: NSObject, XMLParserDelegate {
                 qualifiedName qName: String?) {
         let tag = name.localName
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if tag == "spine" { spineComplete = true }
         if tag == "title", result.title.isEmpty { result.title = value }
         if tag == "creator", result.author.isEmpty { result.author = value }
         text = ""
@@ -455,17 +733,18 @@ private final class OPFDelegate: NSObject, XMLParserDelegate {
 // MARK: - EPUB3 nav.xhtml
 
 enum NavParser {
-    static func parse(_ data: Data) -> [(href: String, title: String)] {
+    static func parse(_ data: Data) -> (base: String?, entries: [(href: String, title: String)]) {
         let p = XMLParser(data: data)
         let d = NavDelegate()
         p.shouldProcessNamespaces = false
         p.delegate = d
         p.parse()
-        return d.entries
+        return (d.base, d.entries)
     }
 }
 
 private final class NavDelegate: NSObject, XMLParserDelegate {
+    var base: String?
     var entries: [(href: String, title: String)] = []
     private var inTOC = false
     private var navDepth = 0
@@ -475,6 +754,8 @@ private final class NavDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                 qualifiedName qName: String?, attributes attr: [String: String]) {
         switch name.localName {
+        case "base":
+            if base == nil { base = attr["href"] }
         case "nav":
             navDepth += 1
             let type = attr["epub:type"] ?? attr["type"] ?? ""
@@ -525,19 +806,20 @@ private final class NCXDelegate: NSObject, XMLParserDelegate {
     var entries: [(href: String, title: String)] = []
     private var inLabel = false
     private var label = ""
-    private var href: String?
-    private var parents: [(label: String, href: String?)] = []
+    private var depth = 0
 
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
                 qualifiedName qName: String?, attributes attr: [String: String]) {
         switch name.localName {
         case "navPoint":
-            parents.append((label, href))
-            label = ""; href = nil
+            depth += 1
+            label = ""
         case "text":
             inLabel = true; label = ""
         case "content":
-            href = attr["src"]
+            if depth > 0, let href = attr["src"] {
+                entries.append((href, label.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
         default:
             break
         }
@@ -553,10 +835,7 @@ private final class NCXDelegate: NSObject, XMLParserDelegate {
         case "text":
             inLabel = false
         case "navPoint":
-            if let h = href {
-                entries.append((h, label.trimmingCharacters(in: .whitespacesAndNewlines)))
-            }
-            (label, href) = parents.popLast() ?? ("", nil)
+            depth -= 1
         default:
             break
         }

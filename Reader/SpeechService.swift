@@ -1,7 +1,82 @@
+import Foundation
+import Observation
+import Synchronization
+
+struct ParagraphPayload: Decodable {
+    let paragraphs: [String]
+    let offsets: [Int]
+    let sectionStarts: [String: Int]
+
+    static func decode(_ text: String?) -> Self? {
+        guard let text, let payload = try? JSONDecoder().decode(Self.self, from: Data(text.utf8)),
+              payload.paragraphs.count == payload.offsets.count,
+              payload.sectionStarts.values.allSatisfy(payload.paragraphs.indices.contains) else { return nil }
+        return payload
+    }
+}
+
+@Observable
+final class PendingSpeech: Sendable {
+    private let request = Mutex<(id: UUID, transition: Bool)?>(nil)
+
+    var id: UUID? {
+        access(keyPath: \.id)
+        return request.withLock { $0?.id }
+    }
+
+    func begin(transition: Bool = false) -> UUID {
+        let id = UUID()
+        withMutation(keyPath: \.id) {
+            request.withLock { $0 = (id, transition) }
+        }
+        return id
+    }
+
+    @discardableResult
+    func remove(matching id: UUID? = nil, initialOnly: Bool = false) -> Bool {
+        withMutation(keyPath: \.id) {
+            request.withLock { pending in
+                guard let current = pending, id == nil || id == current.id,
+                      !initialOnly || !current.transition else { return false }
+                pending = nil
+                return true
+            }
+        }
+    }
+}
+
+struct SpeechChapter {
+    private var indices: [ObjectIdentifier: Int] = [:]
+    private var started = false
+    private(set) var lastID: ObjectIdentifier?
+
+    mutating func clearQueue() {
+        indices.removeAll()
+        lastID = nil
+    }
+
+    mutating func append(_ id: ObjectIdentifier, at index: Int) {
+        indices[id] = index
+        lastID = id
+    }
+
+    mutating func start(_ id: ObjectIdentifier, needsRequeue: Bool) -> (index: Int, first: Bool)? {
+        guard !needsRequeue, let index = indices[id] else { return nil }
+        defer { started = true }
+        return (index, !started)
+    }
+
+    mutating func finish(_ id: ObjectIdentifier) -> Bool {
+        guard indices.removeValue(forKey: id) != nil, id == lastID else { return false }
+        lastID = nil
+        return true
+    }
+}
+
+#if os(iOS)
 import AVFoundation
 import MediaPlayer
 import NaturalLanguage
-import Observation
 
 /// EPUB 朗读服务：整章按段落切成 utterance 依次入队，系统自动接龙往下念。
 /// 一个阅读页面一个实例，调用方（EpubReaderView）负责在退出阅读页时 stop()。
@@ -21,18 +96,24 @@ final class SpeechService: NSObject {
 
     /// 一章念完（最后一段播完）时回调；翻不翻下一章由调用方决定
     var onFinishChapter: (() -> Void)?
+    var onStartChapter: (() -> Void)?
 
     private let synth = AVSpeechSynthesizer()
     private var paragraphs: [String] = []
     private var voice: AVSpeechSynthesisVoice?
     private var rate: Float = AVSpeechUtteranceDefaultSpeechRate
-    private var lastUtteranceID: ObjectIdentifier?
-    private var utteranceIndex: [ObjectIdentifier: Int] = [:]
+    @ObservationIgnored private var chapter = SpeechChapter()
 
     private var remoteTargets: [Any] = []
     private var pausedByInterruption = false
     private var needsRequeue = false
     private var awaitingChapter = false
+    nonisolated let pending = PendingSpeech()
+
+    var pendingSpeechID: UUID? { pending.id }
+    func beginPendingSpeech() -> UUID { pending.begin() }
+    func acceptPendingSpeech(_ id: UUID) -> Bool { pending.remove(matching: id) }
+    func cancelPendingSpeech() { pending.remove() }
 
     override init() {
         super.init()
@@ -47,12 +128,14 @@ final class SpeechService: NSObject {
     @objc private func audioRouteChanged(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        if pending.remove(initialOnly: true) { return }
         DispatchQueue.main.async { self.pausedByInterruption = false; self.pause(at: .immediate) }
     }
 
     @objc private func audioInterrupted(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        if type == .began, pending.remove(initialOnly: true) { return }
         DispatchQueue.main.async {
             switch type {
             case .began:
@@ -79,23 +162,33 @@ final class SpeechService: NSObject {
     }
 
     /// 开始/接着念一章。startIndex 用来从当前读到的地方接着念，而不是每次从头
-    func speak(paragraphs: [String], startIndex: Int = 0, rateMultiplier: Double) {
+    func speak(paragraphs: [String], startIndex: Int = 0, rateMultiplier: Double, startPaused: Bool = false) {
+        cancelPendingSpeech()
         // 章节还没加载完或者是纯图片章节：没字可念，别挂一个空的锁屏播放卡
         guard !paragraphs.isEmpty else { if state != .idle { stop() }; return }
         awaitingChapter = false
+        chapter = SpeechChapter()
         if paragraphs != self.paragraphs { voice = Self.detectVoice(paragraphs) }
         self.paragraphs = paragraphs
         rate = Self.rate(for: rateMultiplier)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        enqueue(from: max(0, min(startIndex, paragraphs.count - 1)))
+        let start = max(0, min(startIndex, paragraphs.count - 1))
+        if startPaused {
+            clearQueue()
+            paragraphIndex = start
+            needsRequeue = true
+            state = .paused
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            enqueue(from: start)
+        }
         attachRemoteCommands()
         updateNowPlaying()
     }
 
     func pause(at boundary: AVSpeechBoundary = .word) {
         guard state == .speaking else { pausedByInterruption = false; return }
-        synth.pauseSpeaking(at: boundary)
+        if !awaitingChapter { synth.pauseSpeaking(at: boundary) }
         state = .paused
         updateNowPlaying()
     }
@@ -104,8 +197,14 @@ final class SpeechService: NSObject {
         guard state == .paused else { return }
         pausedByInterruption = false
         try? AVAudioSession.sharedInstance().setActive(true)
-        if needsRequeue {
+        if awaitingChapter {
+            state = .speaking
+        } else if needsRequeue {
             enqueue(from: paragraphIndex)
+        } else if chapter.lastID == nil {
+            state = .speaking
+            finishChapter()
+            return
         } else {
             synth.continueSpeaking()
             state = .speaking
@@ -114,7 +213,7 @@ final class SpeechService: NSObject {
     }
 
     func skip(_ delta: Int) {
-        guard state != .idle else { return }
+        guard state != .idle, !awaitingChapter else { return }
         guard paragraphIndex + delta < paragraphs.count else { finishChapter(); return }
         let target = max(paragraphIndex + delta, 0)
         if state == .paused {
@@ -131,12 +230,20 @@ final class SpeechService: NSObject {
         onFinishChapter?()
     }
 
+    func beginChapterTransition() -> UUID? {
+        guard state != .idle else { return nil }
+        awaitingChapter = true
+        clearQueue()
+        paragraphs = []
+        paragraphIndex = 0
+        return pending.begin(transition: true)
+    }
+
     func stop() {
+        cancelPendingSpeech()
         awaitingChapter = false
         pausedByInterruption = false
-        synth.stopSpeaking(at: .immediate)
-        utteranceIndex.removeAll()
-        lastUtteranceID = nil
+        clearQueue()
         paragraphs = []
         paragraphIndex = 0
         state = .idle
@@ -151,16 +258,19 @@ final class SpeechService: NSObject {
     private func attachRemoteCommands() {
         guard remoteTargets.isEmpty else { return }
         let center = MPRemoteCommandCenter.shared()
-        remoteTargets = [
-            center.playCommand.addTarget { [weak self] _ in self?.resume(); return .success },
-            center.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success },
-            center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        func bind(_ command: MPRemoteCommand, _ action: @escaping (SpeechService) -> Void) -> Any {
+            command.addTarget { [weak self] _ in
                 guard let self else { return .commandFailed }
-                if self.state == .speaking { self.pause() } else { self.resume() }
+                DispatchQueue.main.async { action(self) }
                 return .success
-            },
-            center.nextTrackCommand.addTarget { [weak self] _ in self?.skip(1); return .success },
-            center.previousTrackCommand.addTarget { [weak self] _ in self?.skip(-1); return .success },
+            }
+        }
+        remoteTargets = [
+            bind(center.playCommand) { $0.resume() },
+            bind(center.pauseCommand) { $0.pause() },
+            bind(center.togglePlayPauseCommand) { $0.state == .speaking ? $0.pause() : $0.resume() },
+            bind(center.nextTrackCommand) { $0.skip(1) },
+            bind(center.previousTrackCommand) { $0.skip(-1) },
         ]
     }
 
@@ -190,7 +300,7 @@ final class SpeechService: NSObject {
         let newRate = Self.rate(for: multiplier)
         guard newRate != rate else { return }
         rate = newRate
-        guard state != .idle else { return }
+        guard state != .idle, !awaitingChapter else { return }
         if state == .paused {
             needsRequeue = true
         } else {
@@ -198,23 +308,22 @@ final class SpeechService: NSObject {
         }
     }
 
-    private func enqueue(from index: Int) {
+    private func clearQueue() {
         needsRequeue = false
+        chapter.clearQueue()
         synth.stopSpeaking(at: .immediate)
-        utteranceIndex.removeAll()
-        lastUtteranceID = nil
+    }
+
+    private func enqueue(from index: Int) {
+        clearQueue()
         guard paragraphs.indices.contains(index) else { state = .idle; return }
-        var lastID: ObjectIdentifier?
         for i in index..<paragraphs.count {
             let u = AVSpeechUtterance(string: paragraphs[i])
             u.rate = rate
             u.voice = voice
-            let id = ObjectIdentifier(u)
-            utteranceIndex[id] = i
-            lastID = id
+            chapter.append(ObjectIdentifier(u), at: i)
             synth.speak(u)
         }
-        lastUtteranceID = lastID
         paragraphIndex = index
         state = .speaking
     }
@@ -242,17 +351,18 @@ final class SpeechService: NSObject {
 
 extension SpeechService: AVSpeechSynthesizerDelegate {
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-        guard let i = utteranceIndex[ObjectIdentifier(utterance)] else { return }
-        DispatchQueue.main.async { self.paragraphIndex = i }
+        DispatchQueue.main.async {
+            guard !self.awaitingChapter, let start = self.chapter.start(ObjectIdentifier(utterance), needsRequeue: self.needsRequeue) else { return }
+            self.paragraphIndex = start.index
+            if start.first { self.onStartChapter?() }
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let id = ObjectIdentifier(utterance)
-        let isLast = id == lastUtteranceID
         DispatchQueue.main.async {
-            self.utteranceIndex[id] = nil
-            guard isLast, self.state != .idle else { return }
-            self.finishChapter()
+            guard self.chapter.finish(ObjectIdentifier(utterance)) else { return }
+            if self.state == .speaking { self.finishChapter() }
         }
     }
 }
+#endif

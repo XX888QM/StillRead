@@ -9,35 +9,37 @@ struct BookSearchView: View {
     @State private var query = ""
     @State private var hits: [SearchHit] = []
     @State private var searching = false
-    @State private var searched = false
+    @State private var search: BookSearch?
+    @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
             Group {
-                if searching {
+                if searching && hits.isEmpty {
                     ProgressView().controlSize(.large)
-                } else if hits.isEmpty && searched {
+                } else if hits.isEmpty && search != nil {
                     ContentUnavailableView.search(text: query)
                 } else if hits.isEmpty {
                     ContentUnavailableView("Search in Book", systemImage: "magnifyingglass",
                                            description: Text("Type a word or phrase to find it anywhere in this book."))
                 } else {
-                    List(hits) { hit in
-                        Button {
-                            onPick(hit)
-                            dismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(highlighted(hit.snippet))
-                                    .font(.footnote)
-                                    .lineLimit(3)
-                                    .foregroundStyle(.primary)
-                                Text(hit.chapterTitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                    List {
+                        if search?.hasMore == true {
+                            Text("Showing the first \(hits.count) results.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(hits) { hit in
+                            resultRow(hit)
+                        }
+                        if search?.hasMore == true {
+                            Button { runSearch(more: true) } label: {
+                                HStack {
+                                    Text("Show More")
+                                    if searching { ProgressView() }
+                                }
                             }
-                            .padding(.vertical, 2)
+                            .disabled(searching)
                         }
                     }
                     .listStyle(.plain)
@@ -55,18 +57,43 @@ struct BookSearchView: View {
             }
             .searchable(text: $query, prompt: Text("Search"))
             .onSubmit(of: .search) { runSearch() }
-            .onChange(of: query) { _, new in
-                searched = false
-                if new.isEmpty { hits = [] }
+            .onChange(of: query) {
+                searchTask?.cancel()
+                hits = []
+                search = nil
+                searching = false
             }
+        }
+        .onDisappear {
+            searchTask?.cancel()
+            searching = false
         }
         .tint(Color.accentColor)
     }
 
+    private func resultRow(_ hit: SearchHit) -> some View {
+        Button {
+            onPick(hit)
+            dismiss()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(highlighted(hit))
+                    .font(.footnote)
+                    .lineLimit(3)
+                    .foregroundStyle(.primary)
+                Text(hit.chapterTitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
     /// 命中的词标成主色粗体，一眼能看到匹配在哪
-    private func highlighted(_ snippet: String) -> AttributedString {
-        var attributed = AttributedString(snippet)
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func highlighted(_ hit: SearchHit) -> AttributedString {
+        var attributed = AttributedString(hit.snippet)
+        let needle = hit.query
         guard !needle.isEmpty else { return attributed }
         var search = attributed.startIndex..<attributed.endIndex
         while let found = attributed[search].range(of: needle, options: .caseInsensitive) {
@@ -78,18 +105,29 @@ struct BookSearchView: View {
         return attributed
     }
 
-    private func runSearch() {
+    private func runSearch(more: Bool = false) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { hits = []; searched = false; return }
+        guard !searching, !q.isEmpty, !more || search?.hasMore == true else { return }
         searching = true
+        let initial = more ? search : nil
         let chapters = chapters
-        Task {
-            let found = await Task.detached(priority: .userInitiated) {
-                Epub.search(q, in: chapters)
-            }.value
-            hits = found
+        searchTask = Task {
+            let worker = Task.detached(priority: .userInitiated) {
+                var search = initial ?? BookSearch(q, in: chapters)
+                let found = search.next(limit: 300, checkMore: true)
+                return (found, search)
+            }
+            let (found, updated) = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            if more {
+                hits.append(contentsOf: found)
+            } else {
+                hits = found
+            }
+            search = updated
             searching = false
-            searched = q == query.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 }

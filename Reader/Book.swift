@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import Darwin
 
 enum BookFormat: String {
     case epub, pdf, txt
@@ -25,9 +26,10 @@ final class Book {
     var readingOffset: Int = -1
     var pdfPage: Int = 0             // PDF 读到第几页
     var totalUnits: Int = 1          // EPUB 章数 / PDF 页数
-    static let textLayouts = 0...1
+    static let textLayouts = 0...2
     var textLayout: Int = 0
     var textTitle: String = ""
+    var sourceDigest: String?
 
     init(bookID: String, title: String, author: String, ext: String, totalUnits: Int, textLayout: Int = 0) {
         self.bookID = bookID
@@ -62,6 +64,39 @@ final class Book {
         try? fm.removeItem(at: fileURL)
         try? fm.removeItem(at: cacheDir)
         try? fm.removeItem(at: coverURL)
+    }
+}
+
+struct BookFileIdentity: Codable, Equatable {
+    let device: Int32
+    let inode: UInt64
+    let modified: Int
+    let nanoseconds: Int
+    let size: Int64
+    private let changed: Int?
+    private let changedNanoseconds: Int?
+
+    init?(_ url: URL, directory: Bool = false, includingChangeTime: Bool = false) throws {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else {
+            if errno == ENOENT { return nil }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard (info.st_mode & S_IFMT) == (directory ? S_IFDIR : S_IFREG) else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        modified = directory ? 0 : info.st_mtimespec.tv_sec
+        nanoseconds = directory ? 0 : info.st_mtimespec.tv_nsec
+        size = directory ? 0 : info.st_size
+        changed = includingChangeTime ? info.st_ctimespec.tv_sec : nil
+        changedNanoseconds = includingChangeTime ? info.st_ctimespec.tv_nsec : nil
+    }
+
+    func removeFile(at url: URL, includingChangeTime: Bool = false) throws {
+        guard try BookFileIdentity(url, includingChangeTime: includingChangeTime) == self else { return }
+        if unlink(url.path) != 0 && errno != ENOENT {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 }
 

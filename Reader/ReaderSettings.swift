@@ -55,6 +55,7 @@ enum SettingsKey {
     static let margin = "read.margin"           // 左右页边距（点），16~60，默认 26
     static let autoScrollSpeed = "read.autoScrollSpeed"  // 自动滚动速度倍率，0.5~3.0，默认 1.0
     static let followSystemDark = "read.followSystemDark"
+    static let speechRates = (10...40).map { Double($0) / 20 }
 
     static func reset() {
         [theme, fontScale, lineHeight, fontName, speechRate, margin, autoScrollSpeed, followSystemDark]
@@ -208,7 +209,8 @@ struct ReaderSettingsSheet: View {
                 // 原来语速只在「正在朗读」的控制条上才有，没开始念之前没法预调，
                 // 而设置入口的说明里又写了能调朗读，对不上
                 Section("Read Aloud") {   // 原来只写「速度」，看不出是朗读的速度
-                    Slider(value: $speechRate, in: 0.5...2.0, step: 0.1)
+                    Slider(value: Binding(get: { speechRate }, set: { speechRate = ($0 * 20).rounded() / 20 }),
+                           in: 0.5...2.0, step: 0.05)
                         .accessibilityLabel(Text("Speed"))
                     Text(String(format: String(localized: "%.2fx"), speechRate))
                         .font(.footnote).foregroundStyle(.secondary)

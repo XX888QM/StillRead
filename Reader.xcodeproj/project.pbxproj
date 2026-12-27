@@ -31,6 +31,7 @@
 		CF7B9EE8EC5730A800793957 /* AppSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03FEB9FF5CEB892149959AD9 /* AppSettingsView.swift */; };
 		CFA6D12415CA2CD0D8D54473 /* Highlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C75B1133DE1612BC794EDC /* Highlight.swift */; };
 		CFDD3694192485577AA74C24 /* BookDeletionTransaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC85E0934608A4363E526BFA /* BookDeletionTransaction.swift */; };
+		D6DB748EE9C7F0432898A890 = {isa = PBXBuildFile; fileRef = 06A8D5702A55F434E383E2B1; };
 		DA63F9937720BE6EF73C3303 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 809752D23757D3E40FA93907 /* BookshelfView.swift */; };
 		F0C3A6AB2E70BCCBC910F746 /* Epub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 442DB018A9B146FC58D5E270 /* Epub.swift */; };
 		FE245821E447B8FBACD35680 /* BookSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CE1A73EB20734C829F5804 /* BookSearchView.swift */; };
@@ -39,6 +40,7 @@
 /* Begin PBXFileReference section */
 		03FEB9FF5CEB892149959AD9 /* AppSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsView.swift; sourceTree = "<group>"; };
 		0407CCF545AEBFD08D664F11 /* Zip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Zip.swift; sourceTree = "<group>"; };
+		06A8D5702A55F434E383E2B1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookSearch.swift; sourceTree = "<group>"; };
 		1A59C8116DE0176BFAA9C288 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2144D27410C561CC16A45624 /* DeletionRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletionRecovery.swift; sourceTree = "<group>"; };
 		28C75B1133DE1612BC794EDC /* Highlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Highlight.swift; sourceTree = "<group>"; };
@@ -78,6 +80,7 @@
 				C0F164EFFFF685B82186F3A1 /* Book.swift */,
 				CC85E0934608A4363E526BFA /* BookDeletionTransaction.swift */,
 				DCCFFCC2718CD4961F5DE3E4 /* BookImportTransaction.swift */,
+				06A8D5702A55F434E383E2B1,
 				D1CE1A73EB20734C829F5804 /* BookSearchView.swift */,
 				809752D23757D3E40FA93907 /* BookshelfView.swift */,
 				371E8DE30E53954ED2851426 /* ContentFingerprint.swift */,
@@ -214,6 +217,7 @@
 				07550E3E5A683AAD70A5397B /* Book.swift in Sources */,
 				CFDD3694192485577AA74C24 /* BookDeletionTransaction.swift in Sources */,
 				AF14DDB2816AEE0C8DCB00F1 /* BookImportTransaction.swift in Sources */,
+				D6DB748EE9C7F0432898A890,
 				FE245821E447B8FBACD35680 /* BookSearchView.swift in Sources */,
 				DA63F9937720BE6EF73C3303 /* BookshelfView.swift in Sources */,
 				6B3927C8918C18050571B183 /* ContentFingerprint.swift in Sources */,
@@ -374,14 +378,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_LANGUAGE = en;
 				INFOPLIST_FILE = Reader/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunxin.stillread;
 				PRODUCT_NAME = Reader;
 				SDKROOT = iphoneos;
@@ -396,14 +400,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_LANGUAGE = en;
 				INFOPLIST_FILE = Reader/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunxin.stillread;
 				PRODUCT_NAME = Reader;
 				SDKROOT = iphoneos;

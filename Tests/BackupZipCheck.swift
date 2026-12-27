@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 @main
 struct BackupZipCheck {
@@ -29,15 +30,19 @@ try largeHandle.truncate(atOffset: 96 * 1024 * 1024)
 try largeHandle.close()
 
 let archive = tmp.appendingPathComponent("library.stillreadbackup")
+let bookName = "books/\(bookID).epub"
+let digest = SHA256.hash(data: try Data(contentsOf: book)).map { String(format: "%02x", $0) }.joined()
+let expected = [bookName: digest]
 try Zip.createStored(entries: [(manifest, "manifest.json"), (book, "books/\(bookID).epub"),
-                               (largeBook, "books/\(largeID).pdf"), (cover, "covers/\(bookID).png")], to: archive)
+                               (largeBook, "books/\(largeID).pdf"), (cover, "covers/\(bookID).png")], to: archive,
+                     expectedDigests: expected)
 
 func allowed(_ name: String) -> Bool {
     name == "manifest.json" || name == "books/\(bookID).epub" || name == "books/\(largeID).pdf" || name == "covers/\(bookID).png"
 }
 
 let restored = tmp.appendingPathComponent("restored", isDirectory: true)
-let count = try Zip.extract(archive, to: restored, limits: .backup, allowingName: allowed)
+let count = try Zip.extract(archive, to: restored, limits: .backup, expectedDigests: expected, allowingName: allowed)
 assert(count == 4, "备份 ZIP 应解出四个文件")
 let restoredManifest = try Data(contentsOf: restored.appendingPathComponent("manifest.json"))
 let originalManifest = try Data(contentsOf: manifest)
@@ -51,6 +56,19 @@ let restoredLarge = restored.appendingPathComponent("books/\(largeID).pdf")
 let restoredLargeSize = try restoredLarge.resourceValues(forKeys: [.fileSizeKey]).fileSize
 assert(restoredLargeSize == 96 * 1024 * 1024,
        "大文件没有按流式恢复完整")
+
+let mismatch = [bookName: String(repeating: "0", count: 64)]
+let badArchive = tmp.appendingPathComponent("mismatch.stillreadbackup")
+do {
+    try Zip.createStored(entries: [(book, bookName)], to: badArchive, expectedDigests: mismatch)
+    preconditionFailure("已换书的文件不能随原标记导出")
+} catch Zip.ZipError.corrupt {}
+let mismatchOut = tmp.appendingPathComponent("mismatch-out", isDirectory: true)
+do {
+    _ = try Zip.extract(archive, to: mismatchOut, limits: .backup, expectedDigests: mismatch, allowingName: allowed)
+    preconditionFailure("CRC 正确也不能恢复与清单摘要不符的书")
+} catch Zip.ZipError.corrupt {}
+precondition(!fm.fileExists(atPath: badArchive.path) && !fm.fileExists(atPath: mismatchOut.path))
 
 // 不在白名单的条目必须在写任何恢复文件前被拒绝。
 let unknownArchive = tmp.appendingPathComponent("unknown.stillreadbackup")
@@ -159,6 +177,11 @@ assert(!fm.fileExists(atPath: duplicateOut.path), "重复条目拒绝后不应�
 let oversizedManifest = source.appendingPathComponent("oversized-manifest.json")
 fm.createFile(atPath: oversizedManifest.path, contents: nil)
 let oversizedManifestHandle = try FileHandle(forWritingTo: oversizedManifest)
+try oversizedManifestHandle.truncate(atOffset: UInt64(Zip.Limits.backup.maxManifestBytes))
+let limitArchive = tmp.appendingPathComponent("at-limit.stillreadbackup")
+try Zip.createStored(entries: [(oversizedManifest, "manifest.json")], to: limitArchive)
+let limitSize = try Zip.readStoredEntry(limitArchive, named: "manifest.json", limits: .backup, allowingName: allowed).count
+precondition(limitSize == Zip.Limits.backup.maxManifestBytes)
 try oversizedManifestHandle.truncate(atOffset: UInt64(Zip.Limits.backup.maxManifestBytes + 1))
 try oversizedManifestHandle.close()
 let oversizedManifestArchive = tmp.appendingPathComponent("oversized-manifest.stillreadbackup")
@@ -167,7 +190,7 @@ let oversizedManifestOut = tmp.appendingPathComponent("oversized-manifest-out", 
 do {
     _ = try Zip.extract(oversizedManifestArchive, to: oversizedManifestOut, limits: .backup, allowingName: allowed)
     assertionFailure("超大 manifest 不该通过")
-} catch {}
+} catch CocoaError.fileReadTooLarge {}
 assert(!fm.fileExists(atPath: oversizedManifestOut.path), "超大 manifest 拒绝后不应留下恢复目录")
 
 let descriptor = tmp.appendingPathComponent("descriptor.stillreadbackup")

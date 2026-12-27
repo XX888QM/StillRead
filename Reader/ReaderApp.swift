@@ -5,7 +5,6 @@ import SwiftData
 struct ReaderApp: App {
     init() {
         Paths.ensure()
-        RemoteContentBlocker.attach()
     }
 
     var body: some Scene {

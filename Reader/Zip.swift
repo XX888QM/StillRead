@@ -1,5 +1,6 @@
 import Foundation
 import Compression
+import CryptoKit
 import Darwin
 
 /// 只读 ZIP 解包，够 EPUB 用（store + deflate）。
@@ -51,7 +52,7 @@ enum Zip {
                                    maxEntryBytes: Int(UInt32.max) - 1,
                                    maxTotalBytes: Int(UInt32.max) - 1,
                                    maxDirectoryBytes: 16 * 1024 * 1024,
-                                   maxManifestBytes: 10 * 1024 * 1024)
+                                   maxManifestBytes: 16 * 1024 * 1024)
     }
 
     /// 把 zip 解到 dir（dir 会被创建）。返回解出来的文件数。
@@ -111,7 +112,7 @@ enum Zip {
     }
 
     @discardableResult
-    static func extract(_ zipURL: URL, to dir: URL, limits: Limits,
+    static func extract(_ zipURL: URL, to dir: URL, limits: Limits, expectedDigests: [String: String] = [:],
                         allowingName: (String) -> Bool) throws -> Int {
         let archiveSize = try zipURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
         guard archiveSize >= 0, archiveSize <= limits.maxArchiveBytes else {
@@ -129,7 +130,7 @@ enum Zip {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         do {
             for entry in entries {
-                try streamStoredPayload(input: input, entry: entry, to: dir)
+                try streamStoredPayload(input: input, entry: entry, to: dir, expectedDigest: expectedDigests[entry.entry.name])
             }
             return entries.count
         } catch {
@@ -139,7 +140,8 @@ enum Zip {
     }
 
     /// 创建 store 模式 ZIP，按块复制文件，避免导出大 PDF 时占满内存。
-    static func createStored(entries: [(source: URL, name: String)], to output: URL) throws {
+    static func createStored(entries: [(source: URL, name: String)], to output: URL,
+                             expectedDigests: [String: String] = [:]) throws {
         guard !entries.isEmpty else { throw ZipError.corrupt("no entries") }
         let fm = FileManager.default
         let temporary = output.deletingLastPathComponent()
@@ -163,7 +165,8 @@ enum Zip {
                 guard name.count <= Int(UInt16.max) else { throw ZipError.corrupt("name too long") }
                 let crc = try crc32(of: source.handle)
                 try handle.write(contentsOf: localHeader(name: name, crc: crc, size: UInt32(size)))
-                let copiedCRC = try copy(source.handle, to: handle, count: source.size)
+                try source.handle.seek(toOffset: 0)
+                let copiedCRC = try copy(source.handle, to: handle, count: source.size, expectedDigest: expectedDigests[entry.name])
                 guard copiedCRC == crc else { throw ZipError.corrupt("source changed during backup") }
                 central.append((name, crc, UInt32(size), UInt32(offset)))
                 offset += UInt64(30 + name.count + size)
@@ -305,9 +308,11 @@ enum Zip {
                   seen.insert(entry.name).inserted,
                   entry.compressedSize == entry.uncompressedSize,
                   entry.uncompressedSize >= 0, entry.uncompressedSize <= limits.maxEntryBytes,
-                  (entry.name != "manifest.json" || entry.uncompressedSize <= limits.maxManifestBytes),
                   (!entry.name.hasPrefix("covers/") || entry.uncompressedSize <= 32 * 1024 * 1024) else {
                 throw ZipError.corrupt("unsafe entry")
+            }
+            if entry.name == "manifest.json", entry.uncompressedSize > limits.maxManifestBytes {
+                throw CocoaError(.fileReadTooLarge)
             }
             let (next, overflow) = total.addingReportingOverflow(entry.uncompressedSize)
             guard !overflow, next <= limits.maxTotalBytes else { throw ZipError.corrupt("expanded too large") }
@@ -382,7 +387,7 @@ enum Zip {
         return UInt64(payloadOffset)
     }
 
-    private static func streamStoredPayload(input: FileHandle, entry: StoredEntry, to directory: URL) throws {
+    private static func streamStoredPayload(input: FileHandle, entry: StoredEntry, to directory: URL, expectedDigest: String?) throws {
         let fm = FileManager.default
         guard let safe = sanitize(entry.entry.name) else { throw ZipError.corrupt("unsafe path") }
         let output = directory.appendingPathComponent(safe)
@@ -394,18 +399,8 @@ enum Zip {
             let writer = try FileHandle(forWritingTo: temporary)
             defer { try? writer.close() }
             try input.seek(toOffset: entry.payloadOffset)
-            var remaining = entry.entry.uncompressedSize
-            var crc: UInt32 = 0xffff_ffff
-            while remaining > 0 {
-                let count = min(remaining, 64 * 1024)
-                guard let chunk = try input.read(upToCount: count), chunk.count == count else {
-                    throw ZipError.corrupt(entry.entry.name)
-                }
-                crc = updatedCRC32(crc, data: chunk)
-                try writer.write(contentsOf: chunk)
-                remaining -= count
-            }
-            guard (crc ^ 0xffff_ffff) == entry.entry.crc else { throw ZipError.corrupt(entry.entry.name) }
+            let crc = try copy(input, to: writer, count: entry.entry.uncompressedSize, expectedDigest: expectedDigest)
+            guard crc == entry.entry.crc else { throw ZipError.corrupt(entry.entry.name) }
             try fm.moveItem(at: temporary, to: output)
         } catch {
             try? fm.removeItem(at: temporary)
@@ -526,17 +521,22 @@ enum Zip {
                              size: Int(info.st_size))
     }
 
-    private static func copy(_ input: FileHandle, to output: FileHandle, count: Int) throws -> UInt32 {
-        try input.seek(toOffset: 0)
+    private static func copy(_ input: FileHandle, to output: FileHandle, count: Int, expectedDigest: String?) throws -> UInt32 {
+        var hasher = expectedDigest == nil ? nil : SHA256()
         var remaining = count
         var crc: UInt32 = 0xffff_ffff
         while remaining > 0 {
-            guard let data = try input.read(upToCount: min(remaining, 64 * 1024)), !data.isEmpty else {
+            let size = min(remaining, 64 * 1024)
+            guard let data = try input.read(upToCount: size), data.count == size else {
                 throw ZipError.corrupt("short source")
             }
             crc = updatedCRC32(crc, data: data)
+            hasher?.update(data: data)
             try output.write(contentsOf: data)
             remaining -= data.count
+        }
+        if let hasher, hasher.finalize().map({ String(format: "%02x", $0) }).joined() != expectedDigest {
+            throw ZipError.corrupt("book digest mismatch")
         }
         return crc ^ 0xffff_ffff
     }

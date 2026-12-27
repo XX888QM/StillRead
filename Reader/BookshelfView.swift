@@ -11,9 +11,10 @@ struct BookshelfView: View {
     @AppStorage("shelf.sort") private var sort: SortKey = .recent
     @State private var showImporter = false
     @State private var activeImports = 0
-    @State private var importingPaths: Set<String> = []
+    @State private var importingSources: Set<ImportService.StagedSource> = []
     @State private var scanning = false
-    @State private var errorText: String?
+    @State private var alertTitle: LocalizedStringKey = "Bookshelf"
+    @State private var alertText: String?
     @State private var openedBook: Book?
     @State private var showSettings = false
     @State private var bookPendingDeletion: Book?
@@ -21,8 +22,9 @@ struct BookshelfView: View {
     @State private var pendingDuplicates: [DuplicateImport] = []
     @State private var duplicatePrompt: DuplicateImport?
     @State private var duplicateDialogOpen = false
-    @State private var importSummary: String?
-    @State private var deferredImportSummary: String?
+    @State private var duplicateAvailable = false
+    @State private var pendingImported = 0
+    @State private var pendingFailures: [String] = []
     @State private var bookPendingRename: Book?
     @State private var renameText = ""
 
@@ -43,6 +45,7 @@ struct BookshelfView: View {
         let title: String
         let fileURL: URL
         let byteCount: Int64
+        let sourceDigest: String?
     }
 
     private struct DuplicateImport: Identifiable, Sendable {
@@ -53,7 +56,7 @@ struct BookshelfView: View {
         let stagedURL: URL
         let digest: String
         /// Finder/Inbox 的暂存副本只有在用户完成选择后才清理；外部原件永远是 nil。
-        let stagedSourceToRemove: URL?
+        let stagedSourceToRemove: ImportService.StagedSource?
     }
 
     private struct ImportOutcome: Sendable {
@@ -64,6 +67,15 @@ struct BookshelfView: View {
     }
 
     private var importing: Bool { activeImports > 0 }
+    private var duplicateTitle: LocalizedStringKey {
+        duplicateAvailable ? "This book is already in your bookshelf" : "Can't Open This Book"
+    }
+
+    private var canPresentImportResult: Bool {
+        !importing && !duplicateDialogOpen && duplicatePrompt == nil && openedBook == nil &&
+        !showSettings && !showImporter && alertText == nil && bookPendingDeletion == nil &&
+        bookPendingReset == nil && bookPendingRename == nil
+    }
 
     @Query private var readingDays: [ReadingDay]
     @State private var search = ""
@@ -177,17 +189,11 @@ struct BookshelfView: View {
                           allowsMultipleSelection: true) { result in
                 handleImport(result)
             }
-            .alert("Import Failed", isPresented: Binding(get: { errorText != nil },
-                                                set: { if !$0 { errorText = nil } })) {
-                Button("OK") { errorText = nil }
+            .alert(alertTitle, isPresented: Binding(get: { alertText != nil },
+                                                    set: { if !$0 { alertText = nil } })) {
+                Button("OK") { alertText = nil }
             } message: {
-                Text(errorText ?? "")
-            }
-            .alert("Import Complete", isPresented: Binding(get: { importSummary != nil },
-                                                  set: { if !$0 { importSummary = nil } })) {
-                Button("OK") { importSummary = nil }
-            } message: {
-                Text(importSummary ?? "")
+                Text(alertText ?? "")
             }
             .alert("Rename", isPresented: Binding(get: { bookPendingRename != nil },
                                           set: { if !$0 { bookPendingRename = nil } })) {
@@ -217,14 +223,19 @@ struct BookshelfView: View {
             } message: {
                 Text("This removes the app copy, reading progress, bookmarks, and highlights. Your original file outside the app is not deleted.")
             }
-            .confirmationDialog("This book is already in your bookshelf", isPresented: $duplicateDialogOpen, titleVisibility: .visible) {
-                Button("Open Existing") { openExistingDuplicate() }
+            .confirmationDialog(duplicateTitle, isPresented: $duplicateDialogOpen, titleVisibility: .visible) {
+                if duplicateAvailable { Button("Open Existing") { openExistingDuplicate() } }
                 Button("Import Another Copy") { importAnotherCopy() }
                 Button("Skip", role: .cancel) { skipDuplicate() }
             } message: {
                 if let duplicatePrompt {
-                    Text(String(format: String(localized: "%@ has the same contents as %@."),
-                                duplicatePrompt.sourceName, duplicatePrompt.existingTitle))
+                    if duplicateAvailable {
+                        Text(String(format: String(localized: "%@ has the same contents as %@."),
+                                    duplicatePrompt.sourceName, duplicatePrompt.existingTitle))
+                    } else {
+                        Text(String(format: String(localized: "%@: %@"), duplicatePrompt.existingTitle,
+                                    String(localized: "The file may be damaged or deleted.")))
+                    }
                 }
             }
             .onChange(of: duplicateDialogOpen) { _, isOpen in
@@ -233,16 +244,30 @@ struct BookshelfView: View {
                     discardDuplicateStaging(duplicatePrompt)
                     self.duplicatePrompt = nil
                 }
+            }
+            .onChange(of: canPresentImportResult) { _, ready in
+                guard ready, !pendingDuplicates.isEmpty || pendingImported > 0 || !pendingFailures.isEmpty else { return }
                 // Let UIKit finish dismissing the current popover before presenting the next one.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(500))
-                    if !importing { presentNextDuplicate() }
+                    presentNextDuplicate()
                 }
             }
             .task {
                 // Retry only recorded deletions; an interrupted pre-commit intent keeps its book.
-                try? DeletionRecovery.app.recover(in: context.container)
-                try? RestoreRecovery.recoverOnce(in: context.container)
+                do {
+                    try DeletionRecovery.app.recover(in: context.container)
+                } catch {
+                    alertTitle = "Bookshelf"
+                    alertText = error.localizedDescription
+                }
+                do {
+                    try RestoreRecovery.recoverOnce(in: context.container)
+                } catch {
+                    alertTitle = "Bookshelf"
+                    alertText = error.localizedDescription
+                    return
+                }
                 ImportService.cleanupOldImportSnapshots()
                 await scanInbox()
                 #if DEBUG
@@ -336,28 +361,46 @@ struct BookshelfView: View {
 
     private func handleImport(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result else {
-            if case .failure(let e) = result { errorText = e.localizedDescription }
+            if case .failure(let e) = result {
+                alertTitle = "Import Failed"
+                alertText = e.localizedDescription
+            }
             return
         }
         importURLs(urls, openWhenDone: true)
     }
 
     private func importURLs(_ urls: [URL], removeStagedSources: Bool = false, openWhenDone: Bool = false) {
-        let candidates = urls.map { (url: $0, path: $0.resolvingSymlinksInPath().path) }
-            .filter { importingPaths.insert($0.path).inserted }
+        // 从「文件」App 选来的文件要先申请访问权
+        let candidates = urls.compactMap {
+            ImportService.receive($0, active: &importingSources, captureImmediately: openWhenDone && urls.count == 1)
+        }
         guard !candidates.isEmpty else { return }
-        let urls = candidates.map(\.url)
         activeImports += 1
         let container = context.container
         let updateFailure = String(localized: "The bookshelf could not be updated. The original files were kept: %@")
-        let existingBooks = books.map { book in
-            let values = try? book.fileURL.resourceValues(forKeys: [.fileSizeKey])
-            return ExistingBook(bookID: book.bookID,
-                                title: book.title,
-                                fileURL: book.fileURL,
-                                byteCount: values?.fileSize.map(Int64.init) ?? -1)
-        }
-        Task {
+        BookImportTransaction.enqueue {
+            defer {
+                importingSources.subtract(candidates.compactMap(\.source))
+                activeImports -= 1
+                presentNextDuplicate()
+            }
+            let existingBooks: [ExistingBook]
+            do {
+                try RestoreRecovery.recoverOnce(in: container)
+                let persisted = ModelContext(container)
+                existingBooks = try persisted.fetch(FetchDescriptor<Book>()).map { book in
+                    let values = try? book.fileURL.resourceValues(forKeys: [.fileSizeKey])
+                    return ExistingBook(bookID: book.bookID, title: book.title, fileURL: book.fileURL,
+                                        byteCount: values?.fileSize.map(Int64.init) ?? -1, sourceDigest: book.sourceDigest)
+                }
+            } catch {
+                pendingFailures.append(String(format: updateFailure, error.localizedDescription))
+                for candidate in candidates {
+                    if let snapshot = try? await candidate.snapshot.value { ImportService.discardStagedDuplicate(snapshot.url) }
+                }
+                return
+            }
             // 拷贝/解压/取封面全放后台，几百 MB 的 PDF 也不卡界面；
             // 回到主线程才建 Book 入库（@Model 不能跨线程传）
             let outcome = await Task.detached(priority: .userInitiated) { () -> ImportOutcome in
@@ -367,17 +410,14 @@ struct BookshelfView: View {
                 var duplicates: [DuplicateImport] = []
                 var knownContents: [String: ExistingBook] = [:]
                 var knownFileDigests: [URL: String] = [:]
-                for url in urls {
-                    // 从「文件」App 选来的文件要先申请访问权
-                    let needsScope = url.startAccessingSecurityScopedResource()
-                    defer { if needsScope { url.stopAccessingSecurityScopedResource() } }
-                    var stagedDigest: String?
+                for candidate in candidates {
+                    let url = candidate.url
+                    let stagedSource = removeStagedSources ? candidate.source : nil
                     do {
-                        let snapshot = try ImportService.stageDuplicate(from: url)
+                        let snapshot = try await candidate.snapshot.value
                         var retainSnapshot = false
                         defer { if !retainSnapshot { ImportService.discardStagedDuplicate(snapshot.url) } }
                         let digest = snapshot.digest
-                        stagedDigest = digest
                         let sourceValues = try? snapshot.url.resourceValues(forKeys: [.fileSizeKey])
                         let size = sourceValues?.fileSize.map(Int64.init) ?? -1
                         if knownContents[digest] == nil {
@@ -390,7 +430,9 @@ struct BookshelfView: View {
                                     existingDigest = try ContentFingerprint.digest(of: existing.fileURL)
                                     knownFileDigests[existing.fileURL] = existingDigest
                                 }
-                                knownContents[existingDigest] = existing
+                                if existing.sourceDigest == nil || existing.sourceDigest == existingDigest {
+                                    knownContents[existingDigest] = existing
+                                }
                             }
                         }
                         if let existing = knownContents[digest] {
@@ -399,22 +441,15 @@ struct BookshelfView: View {
                                                               existingTitle: existing.title,
                                                               stagedURL: snapshot.url,
                                                               digest: digest,
-                                                              stagedSourceToRemove: removeStagedSources ? url : nil))
+                                                              stagedSourceToRemove: stagedSource))
                             retainSnapshot = true
                             continue
                         }
-                        let draft = try ImportService.prepare(from: snapshot.url)
+                        let draft = try ImportService.prepare(from: snapshot.url, digest: digest, stagedSource: stagedSource)
                         do {
-                            try await MainActor.run {
-                                try BookImportTransaction.insert([Book(bookID: draft.bookID, title: draft.title,
-                                                                       author: draft.author, ext: draft.ext,
-                                                                       totalUnits: draft.totalUnits,
-                                                                       textLayout: draft.textLayout)],
-                                                                 in: container)
-                            }
+                            try await BookImportTransaction.insert(draft, in: container)
                         } catch {
                             // 数据库没有接受这些书，清理本轮 prepare() 产生的私有副本；原文件仍在。
-                            ImportService.discardPrepared(draft)
                             failures.append("\(url.lastPathComponent): " + String(format: updateFailure, error.localizedDescription))
                             continue
                         }
@@ -423,29 +458,22 @@ struct BookshelfView: View {
                         knownContents[digest] = ExistingBook(bookID: draft.bookID,
                                                               title: draft.title,
                                                               fileURL: Paths.books.appendingPathComponent("\(draft.bookID).\(draft.ext)"),
-                                                              byteCount: size)
-                        if removeStagedSources { ImportService.markStagedSourceHandled(url, matching: digest, bookID: draft.bookID) }
+                                                              byteCount: size, sourceDigest: draft.sourceDigest)
+                        if let stagedSource { ImportService.markStagedSourceHandled(stagedSource, matching: digest, bookID: draft.bookID) }
                     } catch {
                         failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                        if removeStagedSources, let stagedDigest {
-                            ImportService.markStagedSourceFailed(url, matching: stagedDigest, error: error)
-                        }
                     }
                 }
                 return ImportOutcome(imported: imported, duplicates: duplicates, failures: failures, importedID: importedID)
             }.value
-            candidates.forEach { importingPaths.remove($0.path) }
-            activeImports -= 1
             pendingDuplicates += outcome.duplicates
-            presentNextDuplicate()
-            if openWhenDone, outcome.imported == 1, outcome.duplicates.isEmpty, outcome.failures.isEmpty,
-               openedBook == nil, !showSettings, duplicatePrompt == nil, let id = outcome.importedID,
+            if openWhenDone, activeImports == 1, outcome.imported == 1, pendingDuplicates.isEmpty, outcome.failures.isEmpty,
+               openedBook == nil, !showSettings, duplicatePrompt == nil, alertText == nil, let id = outcome.importedID,
                let book = try? context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.bookID == id })).first {
                 openedBook = book
             } else {
-                showImportResult(imported: outcome.imported,
-                                 duplicates: outcome.duplicates.count,
-                                 failures: outcome.failures)
+                pendingImported += outcome.imported
+                pendingFailures += outcome.failures
             }
         }
     }
@@ -458,23 +486,6 @@ struct BookshelfView: View {
         importURLs(urls, removeStagedSources: true)
     }
 
-    @discardableResult
-    private func insert(_ drafts: [ImportService.BookDraft]) -> Bool {
-        guard !drafts.isEmpty else { return true }
-        do {
-            let importedBooks = drafts.map { d in
-                Book(bookID: d.bookID, title: d.title, author: d.author,
-                     ext: d.ext, totalUnits: d.totalUnits, textLayout: d.textLayout)
-            }
-            try BookImportTransaction.insert(importedBooks, in: context.container)
-            return true
-        } catch {
-            errorText = String(format: String(localized: "The bookshelf could not be updated. The original files were kept: %@"),
-                               error.localizedDescription)
-            return false
-        }
-    }
-
     private func delete(_ book: Book) {
         let title = book.title
         // 阅读页可能刚写了进度但还未落盘；先提交主 context，避免独立删除后旧对象又被保存回来。
@@ -485,14 +496,16 @@ struct BookshelfView: View {
                                                                 in: context.container)
             guard didDelete else { return }
         } catch {
-            errorText = String(format: String(localized: "Could not delete %@. Nothing was removed: %@"),
+            alertTitle = "Delete Book"
+            alertText = String(format: String(localized: "Could not delete %@. Nothing was removed: %@"),
                                book.title, error.localizedDescription)
             return
         }
         do {
             try DeletionRecovery.app.recover(in: context.container)
         } catch {
-            errorText = String(format: String(localized: "%@ was removed from the bookshelf, but some local files could not be cleaned up: %@."),
+            alertTitle = "Delete Book"
+            alertText = String(format: String(localized: "%@ was removed from the bookshelf, but some local files could not be cleaned up: %@."),
                                title, error.localizedDescription)
         }
     }
@@ -510,7 +523,8 @@ struct BookshelfView: View {
         } catch {
             book.title = oldTitle
             book.textTitle = oldTextTitle
-            errorText = String(format: String(localized: "The bookshelf could not be updated. The original files were kept: %@"),
+            alertTitle = "Rename"
+            alertText = String(format: String(localized: "The bookshelf could not be updated. The original files were kept: %@"),
                                error.localizedDescription)
         }
     }
@@ -520,10 +534,12 @@ struct BookshelfView: View {
         let oldRatio = book.scrollRatio
         let oldOffset = book.readingOffset
         let oldPage = book.pdfPage
+        let oldOpenedAt = book.lastOpenedAt
         book.chapterIndex = 0
         book.scrollRatio = 0
         book.readingOffset = -1
         book.pdfPage = 0
+        book.lastOpenedAt = nil
         do {
             try context.save()
         } catch {
@@ -531,29 +547,41 @@ struct BookshelfView: View {
             book.scrollRatio = oldRatio
             book.readingOffset = oldOffset
             book.pdfPage = oldPage
-            errorText = String(format: String(localized: "Could not reset progress for %@: %@"),
+            book.lastOpenedAt = oldOpenedAt
+            alertTitle = "Reset Progress"
+            alertText = String(format: String(localized: "Could not reset progress for %@: %@"),
                                book.title, error.localizedDescription)
         }
     }
 
     private func presentNextDuplicate() {
-        guard duplicatePrompt == nil, !duplicateDialogOpen, !importing else { return }
+        guard canPresentImportResult else { return }
         guard !pendingDuplicates.isEmpty else {
-            if let deferredImportSummary {
-                importSummary = deferredImportSummary
-                self.deferredImportSummary = nil
-            }
+            showImportResult()
             return
         }
-        duplicatePrompt = pendingDuplicates.removeFirst()
+        let next = pendingDuplicates.removeFirst()
+        duplicatePrompt = next
+        duplicateAvailable = duplicateBook(next) != nil
         duplicateDialogOpen = true
+    }
+
+    private func duplicateBook(_ duplicate: DuplicateImport) -> Book? {
+        let id = duplicate.existingBookID
+        guard let book = try? context.fetch(FetchDescriptor<Book>(predicate: #Predicate { $0.bookID == id })).first,
+              !book.isDeleted, FileManager.default.fileExists(atPath: book.fileURL.path) else { return nil }
+        return book
     }
 
     private func openExistingDuplicate() {
         guard let duplicatePrompt else { return }
-        discardDuplicateStaging(duplicatePrompt)
-        openedBook = books.first { $0.bookID == duplicatePrompt.existingBookID }
         self.duplicatePrompt = nil
+        guard let existing = duplicateBook(duplicatePrompt) else {
+            pendingDuplicates.insert(duplicatePrompt, at: 0)
+            return
+        }
+        openedBook = existing
+        discardDuplicateStaging(duplicatePrompt)
     }
 
     private func importAnotherCopy() {
@@ -564,13 +592,9 @@ struct BookshelfView: View {
         let digest = duplicatePrompt.digest
         self.duplicatePrompt = nil
         activeImports += 1
-        Task {
-            var savedBookID: String?
+        BookImportTransaction.enqueue {
             defer {
                 ImportService.discardStagedDuplicate(stagedURL)
-                if let savedBookID, let stagedSource = stagedSourceToRemove {
-                    Task.detached(priority: .utility) { ImportService.markStagedSourceHandled(stagedSource, matching: digest, bookID: savedBookID) }
-                }
                 activeImports -= 1
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(500))
@@ -578,13 +602,19 @@ struct BookshelfView: View {
                 }
             }
             do {
+                try RestoreRecovery.recoverOnce(in: context.container)
                 let draft = try await Task.detached(priority: .userInitiated) {
-                    try ImportService.prepare(from: stagedURL)
+                    try ImportService.prepare(from: stagedURL, digest: digest, stagedSource: stagedSourceToRemove)
                 }.value
-                if insert([draft]) { savedBookID = draft.bookID }
-                else { ImportService.discardPrepared(draft) }
+                try BookImportTransaction.insert(draft, in: context.container)
+                pendingImported += 1
+                if let stagedSource = stagedSourceToRemove {
+                    await Task.detached(priority: .utility) {
+                        ImportService.markStagedSourceHandled(stagedSource, matching: digest, bookID: draft.bookID)
+                    }.value
+                }
             } catch {
-                errorText = String(format: String(localized: "%@: %@"), sourceName, error.localizedDescription)
+                pendingFailures.append(String(format: String(localized: "%@: %@"), sourceName, error.localizedDescription))
             }
         }
     }
@@ -598,29 +628,27 @@ struct BookshelfView: View {
 
     private func discardDuplicateStaging(_ duplicate: DuplicateImport) {
         ImportService.discardStagedDuplicate(duplicate.stagedURL)
-        if let stagedSource = duplicate.stagedSourceToRemove {
+        if duplicateAvailable, let stagedSource = duplicate.stagedSourceToRemove {
             let digest = duplicate.digest
             let bookID = duplicate.existingBookID
             Task.detached(priority: .utility) { ImportService.markStagedSourceHandled(stagedSource, matching: digest, bookID: bookID) }
         }
     }
 
-    private func showImportResult(imported: Int, duplicates: Int, failures: [String]) {
+    private func showImportResult() {
         var lines: [String] = []
-        if imported > 0 {
+        if pendingImported > 0 {
             lines.append(String.localizedStringWithFormat(
-                NSLocalizedString("Imported %d book(s).", comment: "导入成功数量"), imported))
+                NSLocalizedString("Imported %d book(s).", comment: "导入成功数量"), pendingImported))
         }
-        if !failures.isEmpty {
-            lines.append(String(format: String(localized: "Failed:\n%@"), failures.joined(separator: "\n")))
+        if !pendingFailures.isEmpty {
+            lines.append(String(format: String(localized: "Failed:\n%@"), pendingFailures.joined(separator: "\n")))
         }
         guard !lines.isEmpty else { return }
-        let summary = lines.joined(separator: "\n\n")
-        if duplicates > 0 {
-            deferredImportSummary = summary
-        } else {
-            importSummary = summary
-        }
+        alertTitle = pendingImported == 0 ? "Import Failed" : "Import Complete"
+        alertText = lines.joined(separator: "\n\n")
+        pendingImported = 0
+        pendingFailures = []
     }
 }
 

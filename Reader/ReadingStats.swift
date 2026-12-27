@@ -14,19 +14,79 @@ final class ReadingDay {
     }
 }
 
-enum ReadingLog {
+@MainActor
+struct ReadingSession {
+    private var started: ContinuousClock.Instant?
+    private var container: ModelContainer?
+    private static let balances = NSMapTable<ModelContainer, ReadingBalance>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
+    mutating func tick(context: ModelContext, now: Date = .now, instant: ContinuousClock.Instant = .now) {
+        guard started != nil, container === context.container, !Task.isCancelled else { return }
+        update(active: true, context: context, now: now, instant: instant)
+    }
+
     /// 往「今天」这条记录上加一分钟，没有就建一条
-    @MainActor
-    static func addMinute(context: ModelContext) {
-        let today = ReadingClock.todayKey
-        let existing = try? context.fetch(
-            FetchDescriptor<ReadingDay>(predicate: #Predicate { $0.day == today }))
-        if let day = existing?.first {
-            day.seconds += 60
-        } else {
-            context.insert(ReadingDay(day: today, seconds: 60))
+    mutating func update(active: Bool, context: ModelContext,
+                         now: Date = .now, instant: ContinuousClock.Instant = .now,
+                         save: ((ModelContext) throws -> Void)? = nil) {
+        let previous = started
+        if let previous, instant < previous { return }
+        let source = container ?? context.container
+        let balance = Self.balances.object(forKey: source) ?? ReadingBalance()
+        Self.balances.setObject(balance, forKey: source)
+        started = active ? instant : nil
+        container = active ? context.container : nil
+        if let previous, instant > previous {
+            let elapsed = (instant - previous).components
+            var cursor = now.addingTimeInterval(-Double(elapsed.seconds) - Double(elapsed.attoseconds) / 1e18)
+            let calendar = Calendar.current
+            while cursor < now, let day = calendar.dateInterval(of: .day, for: cursor), day.end > cursor {
+                let end = min(day.end, now)
+                let interval = balance.remainder + end.timeIntervalSince(cursor)
+                let seconds = Int(interval)
+                balance.remainder = interval - Double(seconds)
+                if seconds > 0 { balance.pending[ReadingClock.key(for: cursor), default: 0] += seconds }
+                cursor = end
+            }
         }
-        try? context.save()
+        balance.flush(in: source, save: save)
+    }
+}
+
+@MainActor
+private final class ReadingBalance {
+    var remainder: TimeInterval = 0
+    var pending: [String: Int] = [:]
+    private var retry: Task<Void, Never>?
+
+    func flush(in container: ModelContainer, save: ((ModelContext) throws -> Void)?, delay: Int = 1) {
+        guard !pending.isEmpty else { return }
+        let writer = ModelContext(container)
+        writer.autosaveEnabled = false
+        do {
+            for (key, seconds) in pending {
+                let request = FetchDescriptor<ReadingDay>(predicate: #Predicate { $0.day == key })
+                if let day = try writer.fetch(request).first {
+                    day.seconds += seconds
+                } else {
+                    writer.insert(ReadingDay(day: key, seconds: seconds))
+                }
+            }
+            if let save { try save(writer) } else { try writer.save() }
+            pending.removeAll()
+            retry?.cancel()
+            retry = nil
+        } catch {
+            writer.rollback()
+            guard retry == nil else { return }
+            retry = Task { [weak self, weak container] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self, let container else { return }
+                self.retry = nil
+                self.flush(in: container, save: save, delay: min(60, delay * 2))
+            }
+        }
     }
 }
 

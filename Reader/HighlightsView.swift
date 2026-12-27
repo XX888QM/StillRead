@@ -9,6 +9,7 @@ struct HighlightsView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query private var marks: [Highlight]
+    @State private var saveError: String?
 
     init(bookID: String, chapterTitles: [String], isPDF: Bool, onJump: @escaping (Highlight) -> Void) {
         self.chapterTitles = chapterTitles
@@ -19,7 +20,9 @@ struct HighlightsView: View {
     }
 
     private var bookmarks: [Highlight] { marks.filter { $0.isBookmark } }
-    private var highlights: [Highlight] { isPDF ? [] : marks.filter { !$0.isBookmark } }
+    private var highlights: [Highlight] {
+        isPDF ? [] : MarkStore.latestHighlights(in: marks)
+    }
 
     var body: some View {
         NavigationStack {
@@ -29,7 +32,7 @@ struct HighlightsView: View {
                         Label("No Marks Yet", systemImage: "bookmark")
                     } description: {
                         if !isPDF {
-                            Text("Select text to highlight it, or tap the bookmark icon to save your spot.")
+                            Text("Select text to highlight it. To save your spot, tap More, then Add Bookmark.")
                         }
                     }
                 } else {
@@ -52,6 +55,13 @@ struct HighlightsView: View {
             }
         }
         .tint(Color.accentColor)
+        .alert("Could Not Save Mark", isPresented: Binding(
+            get: { saveError != nil }, set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK") { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
     private func row(_ mark: Highlight) -> some View {
@@ -88,8 +98,8 @@ struct HighlightsView: View {
         .buttonStyle(.plain)
         .swipeActions {
             Button("Delete", systemImage: "trash", role: .destructive) {
-                context.delete(mark)
-                try? context.save()
+                do { try MarkStore.delete(mark, in: context) }
+                catch { saveError = error.localizedDescription }
             }
         }
     }

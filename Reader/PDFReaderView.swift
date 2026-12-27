@@ -7,6 +7,7 @@ struct PDFReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     // ponytail: 一次查出所有书的标记再按 bookID 过滤。个人书库量级很小，
     // 省掉为了 @Query 谓词专门写一个 init；哪天标记上千条再换成带谓词的查询
@@ -20,11 +21,25 @@ struct PDFReaderView: View {
     @State private var showSearch = false
     @State private var searchQuery = ""
     @State private var searchState: PDFSearchState = .idle
-    @State private var outline: [(title: String, page: Int)] = []
     @State private var document: PDFDocument?
+    @State private var fileVersion: BookFileIdentity?
     @State private var loadFailed = false
+    @State private var locked = false
+    @State private var readingSession = ReadingSession()
+    @State private var saveError: String?
+    @State private var markSaveFailed = false
+    @State private var leaving = false
+
+    private var invalidatedMessage: String {
+        String(localized: "This PDF changed or is no longer available. Your latest reading position was not saved.")
+    }
 
     private var marks: [Highlight] { allMarks.filter { $0.bookID == book.bookID } }
+    private var toolsVisible: Bool { showChrome || voiceOver || document == nil }
+    private var shouldCount: Bool {
+        document != nil && scenePhase == .active && !leaving &&
+        !showSearch && !showTOC && !showMarks && saveError == nil
+    }
 
     var body: some View {
         ZStack {
@@ -35,48 +50,70 @@ struct PDFReaderView: View {
                            page: $page,
                            onTap: { withAnimation(.easeInOut(duration: 0.2)) { showChrome.toggle() } })
                     .ignoresSafeArea(edges: .bottom)
+            } else if fileVersion != nil {
+                ContentUnavailableView("Could Not Save Progress", systemImage: "doc.richtext",
+                                       description: Text(invalidatedMessage))
             } else if loadFailed {
                 ContentUnavailableView("Can't Open This PDF", systemImage: "doc.richtext",
-                                       description: Text("The file may be damaged or deleted."))
+                                       description: Text(locked
+                                                         ? "This PDF is password-protected. Unlock it before opening it."
+                                                         : "The file may be damaged or deleted."))
             } else {
                 ProgressView().controlSize(.large)
             }
 
-            if showChrome { chrome }
+            if toolsVisible { chrome }
         }
-        .statusBarHidden(!showChrome)
+        .statusBarHidden(!toolsVisible)
         .toolbar(.hidden, for: .navigationBar)
         .tint(Color.accentColor)
         .task { await load() }
-        .task {
+        .onChange(of: shouldCount, initial: true) { _, active in
+            readingSession.update(active: active, context: context)
+        }
+        .task(id: shouldCount) {
+            guard shouldCount else { return }
             // 阅读计时，跟 EPUB 那边一个路子：每分钟记 60 秒，视图消失自动停
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                guard !Task.isCancelled else { break }
-                ReadingLog.addMinute(context: context)
+                guard !Task.isCancelled, shouldCount, validateDocument() else { break }
+                readingSession.tick(context: context)
             }
         }
         .onDisappear {
-            save()
+            readingSession.update(active: false, context: context)
+            if !leaving { save() }
             UIApplication.shared.isIdleTimerDisabled = false
         }
-        .task(id: [page, showChrome ? 1 : 0, scenePhase == .active ? 1 : 0]) {
-            UIApplication.shared.isIdleTimerDisabled = true
+        .task(id: [page, toolsVisible ? 1 : 0, shouldCount ? 1 : 0]) {
+            UIApplication.shared.isIdleTimerDisabled = shouldCount
+            guard shouldCount else { return }
             try? await Task.sleep(for: .seconds(600))
             if !Task.isCancelled { UIApplication.shared.isIdleTimerDisabled = false }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase != .active else { return }
-            save()
-            try? context.save()
+            if phase == .active { validateDocument() } else { save() }
         }
+        .onChange(of: page) { validateDocument() }
         .sheet(isPresented: $showTOC) { tocSheet }
         .sheet(isPresented: $showMarks) {
             HighlightsView(bookID: book.bookID, chapterTitles: [], isPDF: true) { mark in
-                page = min(max(mark.pageIndex, 0), max(total - 1, 0))
+                guard validateDocument(), (0..<total).contains(mark.pageIndex) else { return }
+                page = mark.pageIndex
             }
         }
         .sheet(isPresented: $showSearch) { searchSheet }
+        .alert(markSaveFailed ? "Could Not Save Mark" : "Could Not Save Progress",
+               isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            if markSaveFailed {
+                Button("OK", role: .cancel) {}
+            } else {
+                Button("Bookshelf") { leaving = true; dismiss() }
+                Button("Cancel", role: .cancel) {}
+            }
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
     // ponytail: 不做「剩余阅读时长」——PDF 取文字量不准，页码本身就是进度指示，没必要重复算
@@ -86,7 +123,7 @@ struct PDFReaderView: View {
     private var chrome: some View {
         VStack {
             HStack(spacing: 0) {
-                Button { save(); dismiss() } label: {
+                Button { if save() { leaving = true; dismiss() } } label: {
                     Image(systemName: "chevron.left")
                         .flipsForRightToLeftLayoutDirection(true)
                         .foregroundStyle(Color.accentColor)
@@ -103,26 +140,29 @@ struct PDFReaderView: View {
                 Spacer(minLength: 4)
                 Button { toggleBookmark() } label: {
                     Image(systemName: currentBookmark == nil ? "bookmark" : "bookmark.fill")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(document == nil ? Color.secondary.opacity(0.4) : Color.accentColor)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text(currentBookmark == nil ? "Add Bookmark" : "Remove Bookmark"))
-                Button { showSearch = true } label: {
+                .disabled(document == nil)
+                Button { if validateDocument() { showSearch = true } } label: {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(document == nil ? Color.secondary.opacity(0.4) : Color.accentColor)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("Search in PDF"))
-                Button { showMarks = true } label: {
+                .disabled(document == nil)
+                Button { if validateDocument() { showMarks = true } } label: {
                     Image(systemName: "list.bullet.rectangle")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(document == nil ? Color.secondary.opacity(0.4) : Color.accentColor)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(Text("My Marks"))
-                Button { showTOC = true } label: {
+                .disabled(document == nil)
+                Button { if validateDocument() { showTOC = true } } label: {
                     Image(systemName: "list.bullet")
                         .foregroundStyle(outline.isEmpty ? Color.secondary.opacity(0.4) : Color.accentColor)
                         .frame(width: 44, height: 44)
@@ -150,6 +190,9 @@ struct PDFReaderView: View {
             .padding(.horizontal)
             .padding(.vertical, 10)
             .background(.bar)
+            .opacity(document == nil ? 0 : 1)
+            .accessibilityHidden(document == nil)
+            .disabled(document == nil)
         }
         .transition(.opacity)
     }
@@ -158,6 +201,7 @@ struct PDFReaderView: View {
         NavigationStack {
             List(Array(outline.enumerated()), id: \.offset) { _, item in
                 Button {
+                    guard validateDocument(), (0..<total).contains(item.page) else { return }
                     page = item.page
                     showTOC = false
                 } label: {
@@ -205,6 +249,7 @@ struct PDFReaderView: View {
                             }
                             ForEach(result.hits) { hit in
                                 Button {
+                                    guard validateDocument(), (0..<total).contains(hit.page) else { return }
                                     page = hit.page
                                     showSearch = false
                                 } label: {
@@ -229,12 +274,12 @@ struct PDFReaderView: View {
                     searchState = .idle
                     return
                 }
+                searchState = .searching
                 // 连续打字时先等一小会；新输入会取消本次 task，不为每个字符扫整本 PDF。
                 try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled else { return }
-                searchState = .searching
-                let result = await PDFTextSearch.find(query, in: book.fileURL)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, validateDocument(), let fileVersion else { return }
+                let result = await PDFTextSearch.find(query, in: book.fileURL, matching: fileVersion)
+                guard !Task.isCancelled, validateDocument() else { return }
                 searchState = .results(result)
             }
             .toolbar {
@@ -246,61 +291,107 @@ struct PDFReaderView: View {
     }
 
     private func load() async {
+        guard fileVersion == nil else {
+            validateDocument()
+            return
+        }
         let url = book.fileURL
-        let doc = await Task.detached(priority: .userInitiated) { PDFDocument(url: url) }.value
-        guard let doc else {
+        guard let version = try? BookFileIdentity(url) else {
             loadFailed = true
             return
         }
+        let doc = await Task.detached(priority: .userInitiated) { PDFDocument(url: url) }.value
+        guard !Task.isCancelled else { return }
+        guard version == (try? BookFileIdentity(url)), let doc, !doc.isLocked, doc.pageCount > 0 else {
+            locked = doc?.isLocked == true
+            loadFailed = true
+            return
+        }
+        let startPage = min(max(book.pdfPage, 0), doc.pageCount - 1)
+        guard doc.readerPage(at: startPage) != nil else {
+            loadFailed = true
+            return
+        }
+        total = doc.pageCount
+        page = startPage
+        outline = doc.readerOutline
+        fileVersion = version
         document = doc
-        total = max(doc.pageCount, 1)
-        page = min(max(book.pdfPage, 0), total - 1)
-        book.totalUnits = total
-        book.lastOpenedAt = Date()
-        outline = flatten(doc.outlineRoot, doc: doc)
         try? await Task.sleep(for: .seconds(2.5))
-        if showChrome { withAnimation { showChrome = false } }
+        if !Task.isCancelled && !voiceOver && showChrome { withAnimation { showChrome = false } }
     }
 
     /// PDF 书签树拍平成一层，够用
-    private func flatten(_ node: PDFOutline?, doc: PDFDocument, depth: Int = 0) -> [(title: String, page: Int)] {
-        guard let node, depth < 3 else { return [] }
-        var out: [(String, Int)] = []
-        for i in 0..<node.numberOfChildren {
-            guard let child = node.child(at: i) else { continue }
-            if let label = child.label, !label.isEmpty,
-               let p = child.destination?.page, let idx = doc.index(for: p) as Int? {
-                out.append((String(repeating: "　", count: depth) + label, idx))
-            }
-            out += flatten(child, doc: doc, depth: depth + 1)
-        }
-        return out
+    @State private var outline: [(title: String, page: Int)] = []
+
+    @discardableResult
+    private func validateDocument() -> Bool {
+        progressAction() == .save
     }
 
-    private func save() {
-        guard document != nil else { return }
+    private func progressAction() -> PDFProgressAction {
+        let action = PDFProgressAction(document: document, version: fileVersion, url: book.fileURL,
+                                       page: page, total: total)
+        if action == .confirmExit, document != nil {
+            document = nil
+            outline = []
+            showMarks = false
+            showTOC = false
+            showSearch = false
+        }
+        return action
+    }
+
+    @discardableResult
+    private func save() -> Bool {
+        switch progressAction() {
+        case .skip:
+            return true
+        case .confirmExit:
+            markSaveFailed = false
+            saveError = invalidatedMessage
+            return false
+        case .save:
+            break
+        }
+        let previous = (book.pdfPage, book.totalUnits, book.lastOpenedAt)
         book.pdfPage = page
         book.totalUnits = total
         book.lastOpenedAt = Date()
+        do {
+            try context.save()
+            return true
+        } catch {
+            (book.pdfPage, book.totalUnits, book.lastOpenedAt) = previous
+            markSaveFailed = false
+            saveError = error.localizedDescription
+            return false
+        }
     }
 
     /// 同一页只留一个书签，再点就是取消
     private var currentBookmark: Highlight? {
-        marks.first { $0.isBookmark && $0.pageIndex == page }
+        guard document != nil else { return nil }
+        return marks.first { $0.isBookmark && $0.pageIndex == page }
     }
 
     private func toggleBookmark() {
-        if let existing = currentBookmark {
-            context.delete(existing)
-        } else {
-            let preview = (document?.page(at: page)?.string ?? "")
-                .replacingOccurrences(of: "\n", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .prefix(120)
-            context.insert(Highlight(bookID: book.bookID, kind: "bookmark",
-                                     pageIndex: page, text: String(preview)))
+        guard validateDocument(), let current = document?.readerPage(at: page) else { return }
+        do {
+            if let existing = currentBookmark {
+                try MarkStore.delete(existing, in: context)
+            } else {
+                let preview = (current.string ?? "")
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .prefix(120)
+                try MarkStore.insert(Highlight(bookID: book.bookID, kind: "bookmark",
+                                               pageIndex: page, text: String(preview)), in: context)
+            }
+        } catch {
+            markSaveFailed = true
+            saveError = error.localizedDescription
         }
-        try? context.save()
     }
 }
 
@@ -325,7 +416,7 @@ private struct PDFKitView: UIViewRepresentable {
         view.backgroundColor = .systemBackground
         view.delegate = context.coordinator
 
-        if let p = document.page(at: min(max(page, 0), document.pageCount - 1)) {
+        if let p = document.readerPage(at: page) {
             view.go(to: p)
         }
 
@@ -347,7 +438,7 @@ private struct PDFKitView: UIViewRepresentable {
         guard let current = view.currentPage,
               let idx = document.index(for: current) as Int?,
               idx != page,
-              let target = document.page(at: min(max(page, 0), document.pageCount - 1)) else { return }
+              let target = document.readerPage(at: page) else { return }
         view.go(to: target)
     }
 
@@ -366,7 +457,9 @@ private struct PDFKitView: UIViewRepresentable {
 
         @objc func pageChanged(_ note: Notification) {
             guard let view, let current = view.currentPage,
-                  let idx = view.document?.index(for: current) else { return }
+                  let doc = view.document, !doc.isLocked else { return }
+            let idx = doc.index(for: current)
+            guard (0..<doc.pageCount).contains(idx) else { return }
             if parent.page != idx { parent.page = idx }
         }
 

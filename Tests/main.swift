@@ -36,6 +36,8 @@ try write("OEBPS/content.opf", """
     <item id="c2" href="Text/ch2.xhtml" media-type="application/xhtml+xml"/>
     <item id="c3" href="Text/ch3.xhtml" media-type="application/xhtml+xml"/>
     <item id="cov" href="Images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="missing" href="Images/optional.png" media-type="image/png"/>
+    <item id="css" href="styles.css" media-type="text/css"/>
   </manifest>
   <spine>
     <itemref idref="c1"/>
@@ -66,6 +68,7 @@ let pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8D
 let coverURL = src.appendingPathComponent("OEBPS/Images/cover.png")
 try fm.createDirectory(at: coverURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 try Data(base64Encoded: pngBase64)!.write(to: coverURL)
+try write("OEBPS/styles.css", "body { margin: 1em; }")
 
 // 打包成 .epub
 let epubURL = tmp.appendingPathComponent("book.epub")
@@ -94,8 +97,63 @@ assert(ch1.contains("<h1>科学边界</h1>"), "第一章内容不对")
 assert(ch1.components(separatedBy: "汪淼").count - 1 == 400, "deflate 解压不完整")
 
 // 第二次打开走缓存，不重新解压
+let originalVersion = ContentFingerprint.version(of: book.chapters[1].url)
 let again = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(originalVersion != nil && originalVersion == ContentFingerprint.version(of: again.chapters[1].url))
+let sourceDigest = try ContentFingerprint.digest(of: epubURL)
+assert(again.sourceDigest == sourceDigest)
 assert(again.chapters.count == 3, "缓存复用后章数错了")
+assert(again.toc.map(\.anchor) == [nil, "top", nil])
+let cachedCSS = cache.appendingPathComponent("OEBPS/styles.css")
+try fm.removeItem(at: cachedCSS)
+try Data().write(to: again.coverURL!)
+let withImages = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(fm.contentsEqual(atPath: withImages.coverURL!.path, andPath: coverURL.path))
+assert(fm.contentsEqual(atPath: cachedCSS.path, andPath: src.appendingPathComponent("OEBPS/styles.css").path))
+for pinned in [nil, sourceDigest] {
+    let marker = cache.appendingPathComponent(".ok")
+    let json = try String(contentsOf: marker, encoding: .utf8)
+    try json.replacingOccurrences(of: sourceDigest, with: String(repeating: "0", count: 64))
+        .write(to: marker, atomically: true, encoding: .utf8)
+    let rechecked = try Epub.open(fileURL: epubURL, cacheDir: cache, expectedChapterCount: 3, expectedDigest: pinned)
+    assert(rechecked.sourceDigest == sourceDigest)
+    let corrected = try String(contentsOf: marker, encoding: .utf8)
+    assert(corrected.contains(sourceDigest))
+}
+try fm.removeItem(at: again.chapters[1].url)
+let recoveredChapter = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(recoveredChapter.chapters.map(\.title) == book.chapters.map(\.title))
+assert(fm.fileExists(atPath: recoveredChapter.chapters[1].url.path))
+try fm.removeItem(at: cache.appendingPathComponent("OEBPS/content.opf"))
+let recoveredIndex = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(recoveredIndex.toc.map(\.title) == book.toc.map(\.title))
+let cachedPackage = cache.appendingPathComponent("OEBPS/content.opf")
+let packageText = try String(contentsOf: cachedPackage, encoding: .utf8)
+let secondRef = packageText.range(of: #"<itemref idref="c2"/>"#)!
+try Data(packageText[..<secondRef.upperBound].utf8).write(to: cachedPackage)
+assert((try? Epub.parse(root: cache)) == nil)
+let recoveredSpine = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(recoveredSpine.chapters.map(\.title) == book.chapters.map(\.title))
+let closedSpine = packageText.range(of: "</spine>")!
+let partialTail = try OPF.parse(Data(packageText[..<closedSpine.upperBound].utf8))
+assert(partialTail.spine == ["c1", "c2", "c3"])
+try fm.removeItem(at: cache.appendingPathComponent("OEBPS/nav.xhtml"))
+let recoveredNav = try Epub.open(fileURL: epubURL, cacheDir: cache)
+assert(recoveredNav.toc.map(\.anchor) == [nil, "top", nil])
+for (file, cut) in [(recoveredNav.chapters[1].url, "</h1>"),
+                    (cache.appendingPathComponent("OEBPS/nav.xhtml"), "科学边界</a>"),
+                    (cachedPackage, "</spine>")] {
+    let original = try String(contentsOf: file, encoding: .utf8)
+    try Data(original[..<original.range(of: cut)!.upperBound].utf8).write(to: file)
+    let healed = try Epub.open(fileURL: epubURL, cacheDir: cache, expectedChapterCount: 3, expectedDigest: sourceDigest)
+    let restored = try String(contentsOf: file, encoding: .utf8)
+    assert(restored == original && healed.toc.map(\.anchor) == [nil, "top", nil])
+}
+let unusable = tmp.appendingPathComponent("bad-replacement.epub")
+try Data("bad".utf8).write(to: unusable)
+assert((try? Epub.open(fileURL: unusable, cacheDir: cache)) == nil)
+let kept = try Epub.parse(root: cache)
+assert(kept.toc.map(\.title) == book.toc.map(\.title))
 
 // 挡住 ../ 路径穿越
 let evil = tmp.appendingPathComponent("evil.zip")
@@ -124,6 +182,7 @@ if let range = bytes.range(of: Data("payload.txt".utf8)) {
 
 // MARK: 书内搜索
 let hits = Epub.search("汪淼", in: book.chapters)
+assert(Epub.search("汪淼", in: book.chapters, limit: 0).isEmpty)
 assert(hits.count == 300, "搜索命中数不对：\(hits.count)")
 assert(Epub.search("汪淼", in: book.chapters, limit: 400).count == 400,
        "提高搜索上限时应找到全部 400 条")
@@ -213,6 +272,57 @@ try fm.removeItem(at: healCache)                                     // 模拟�
 let healed2 = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, title: "自愈测试")
 assert(healed2.chapters.count >= 1, "缓存清掉后 TXT 打不开了")
 assert(healed2.title == "自愈测试", "自愈后书名丢了：\(healed2.title)")
+let splitText = "第一章 甲\n起点\n第二章 乙\n中途\n第三章 丙\n终点"
+try splitText.write(to: txtBookURL, atomically: true, encoding: .utf8)
+let replaced = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1)
+assert(replaced.chapters.count == 3)
+try fm.removeItem(at: replaced.chapters[1].url)
+let repaired = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1)
+assert(repaired.toc.map(\.title) == ["第一章 甲", "第二章 乙", "第三章 丙"])
+assert(Epub.search("中途", in: repaired.chapters).map(\.chapterIndex) == [1])
+let priorDigest = try ContentFingerprint.digest(of: txtBookURL)
+let legacyStamp = ContentFingerprint.version(of: txtBookURL)!.split(separator: ":").prefix(5).joined(separator: ":") + ":1:"
+let priorDate = try txtBookURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
+try Data(splitText.replacingOccurrences(of: "中途", with: "途中").utf8).write(to: txtBookURL)
+try fm.setAttributes([.modificationDate: priorDate], ofItemAtPath: txtBookURL.path)
+func requireSourceMismatch(count: Int, digest: String?) throws {
+    do {
+        _ = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1,
+                          expectedChapterCount: count, expectedDigest: digest)
+        assertionFailure()
+    } catch Epub.EpubError.sourceChanged {}
+    assert(Epub.search("中途", in: repaired.chapters).map(\.chapterIndex) == [1])
+}
+try requireSourceMismatch(count: 3, digest: priorDigest)
+try requireSourceMismatch(count: 3, digest: nil)
+for stamp in ["", legacyStamp] {
+    try Data(stamp.utf8).write(to: healCache.appendingPathComponent(".ok"))
+    try requireSourceMismatch(count: 3, digest: nil)
+}
+try Data("第一章 新书".utf8).write(to: txtBookURL)
+try requireSourceMismatch(count: 3, digest: try ContentFingerprint.digest(of: txtBookURL))
+try splitText.replacingOccurrences(of: "中途", with: "途中").write(to: txtBookURL, atomically: true, encoding: .utf8)
+let changed = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1)
+assert(Epub.search("途中", in: changed.chapters).map(\.chapterIndex) == [1])
+try fm.removeItem(at: txtBookURL)
+let retained = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1)
+assert(retained.chapters.count == 3)
+try fm.removeItem(at: retained.chapters[1].url)
+assert((try? Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 1)) == nil)
+assert(fm.fileExists(atPath: retained.chapters[2].url.path))
+let longText = String(repeating: "甲", count: 6001)
+try Data(longText.utf8).write(to: txtBookURL)
+let converted = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 2)
+let oldVersion = ContentFingerprint.version(of: txtBookURL)!.split(separator: ":").prefix(5).joined(separator: ":")
+try Data("\(oldVersion):2:".utf8).write(to: healCache.appendingPathComponent(".ok"))
+for chapter in converted.chapters {
+    let page = try String(contentsOf: chapter.url, encoding: .utf8)
+    try page.replacingOccurrences(of: #"<body[^>]*>"#, with: "<body>", options: .regularExpression)
+        .write(to: chapter.url, atomically: true, encoding: .utf8)
+}
+try Data(longText.utf8).write(to: txtBookURL, options: .atomic)
+let migrated = try Epub.open(fileURL: txtBookURL, cacheDir: healCache, textLayout: 2, expectedChapterCount: 2)
+assert(migrated.sourceDigest == converted.sourceDigest && migrated.chapters.count == 2)
 
 // MARK: 损坏压缩包不该把内存吃爆（自报大小异常大时直接判损坏）
 assert(Zip.ZipError.insufficientBookSpace.errorDescription == "Not enough storage to open this book.")
@@ -286,7 +396,7 @@ assert(!Epub.search("春天", in: encBook.chapters).isEmpty, "转码后应该能
 let oldCache = tmp.appendingPathComponent("oldcache")
 try Zip.extract(encEpub, to: oldCache)
 fm.createFile(atPath: oldCache.appendingPathComponent(".ok").path, contents: nil)
-try checkUTF8Chapters(try Epub.open(fileURL: encEpub, cacheDir: oldCache), "老缓存")
+try checkUTF8Chapters(try Epub.open(fileURL: encEpub, cacheDir: oldCache, expectedChapterCount: 3), "老缓存")
 
 // TXT：整体 UTF-8、中间夹一个坏字节，不能整篇被当成 GBK 读成乱码
 let badTxt = tmp.appendingPathComponent("bad.txt")
@@ -303,6 +413,15 @@ try "旧乱码".write(to: badBook.chapters[0].url, atomically: true, encoding: .
 let rebuilt = try Epub.open(fileURL: badTxt, cacheDir: staleTxtCache, title: "坏字节")
 let rebuiltText = try String(contentsOf: rebuilt.chapters[0].url, encoding: .utf8)
 assert(rebuiltText.contains(sample), "老 TXT 缓存没重转")
+for layout in [0, 1] {
+    let oldText = try Epub.open(fileURL: badTxt, cacheDir: staleTxtCache, title: "坏字节", textLayout: layout)
+    try fm.removeItem(at: staleTxtCache.appendingPathComponent(Epub.utf8Marker))
+    try Data().write(to: staleTxtCache.appendingPathComponent(".ok"))
+    try Data("<html><body>旧乱码</body></html>".utf8).write(to: oldText.chapters[0].url)
+    let updated = try Epub.open(fileURL: badTxt, cacheDir: staleTxtCache, title: "坏字节", textLayout: layout,
+                                expectedChapterCount: oldText.chapters.count)
+    assert(Epub.search("春天", in: updated.chapters).count == 20)
+}
 
 // MARK: 没有目录时用章节自己的标题当章名
 let headURL = tmp.appendingPathComponent("head.xhtml")
@@ -345,6 +464,82 @@ func unpacked(_ name: String, metadata: String = "", manifest: String, spine: St
 let plainPage = Data("<html><head><title>t</title></head><body><p>正文</p></body></html>".utf8)
 let pageItem = #"<item id="p" href="p.xhtml" media-type="application/xhtml+xml"/>"#
 let noBook = tmp.appendingPathComponent("unused.epub")
+
+let template = Data(#"<html><body><img src="page.png"/></body></html>"#.utf8)
+let pictureRoot = try unpacked("picture", manifest: pageItem + #"<item id="i" href="page.png" media-type="image/png"/>"#,
+                               spine: #"<itemref idref="p"/>"#, files: ["p.xhtml": template, "page.png": Data("旧图".utf8)])
+let pictureSource = tmp.appendingPathComponent("picture.epub")
+let newPicture = tmp.appendingPathComponent("other.png")
+try Data("新图".utf8).write(to: newPicture)
+try Zip.createStored(entries: ["META-INF/container.xml", "content.opf", "p.xhtml"].map {
+    (source: pictureRoot.appendingPathComponent($0), name: $0)
+} + [(source: newPicture, name: "page.png")], to: pictureSource)
+do {
+    _ = try Epub.open(fileURL: pictureSource, cacheDir: pictureRoot, expectedChapterCount: 1)
+    assertionFailure()
+} catch Epub.EpubError.sourceChanged {}
+assert((try? Data(contentsOf: pictureRoot.appendingPathComponent("page.png"))) == Data("旧图".utf8))
+
+for (reserved, href) in [(".ok", "%2Eok"), (".utf8", "folder/../.%75tf8")] {
+    let root = try unpacked("reserved" + reserved,
+                            manifest: pageItem.replacingOccurrences(of: "p.xhtml", with: href),
+                            spine: #"<itemref idref="p"/>"#, files: [:])
+    let page = root.appendingPathComponent(reserved)
+    try plainPage.write(to: page)
+    let archive = tmp.appendingPathComponent("reserved" + reserved + ".epub")
+    try Zip.createStored(entries: ["META-INF/container.xml", "content.opf", reserved].map {
+        (source: root.appendingPathComponent($0), name: $0)
+    }, to: archive)
+    do {
+        _ = try Epub.open(fileURL: archive, cacheDir: tmp.appendingPathComponent("cache" + reserved))
+        assertionFailure()
+    } catch Epub.EpubError.invalidPackage {}
+    assert((try? Epub.parse(root: root)) == nil)
+    assert((try? Data(contentsOf: page)) == plainPage)
+}
+
+let auxItem = #"<item id="aux" href="extra.xhtml" media-type="application/xhtml+xml"/>"#
+let optionalRef = #"<itemref idref="aux" linear="no"/>"#
+let mainRef = #"<itemref idref="p"/>"#
+let auxRoot = try unpacked("nonlinear", manifest: auxItem + pageItem,
+                           spine: optionalRef + mainRef, files: ["p.xhtml": plainPage])
+let auxURL = tmp.appendingPathComponent("nonlinear.epub")
+let auxFiles = ["META-INF/container.xml", "content.opf", "p.xhtml"].map {
+    (source: auxRoot.appendingPathComponent($0), name: $0)
+}
+try Zip.createStored(entries: auxFiles, to: auxURL)
+let auxCache = tmp.appendingPathComponent("nonlinear-cache")
+let aux = try Epub.open(fileURL: auxURL, cacheDir: auxCache)
+assert(aux.chapters.map(\.url.lastPathComponent) == ["p.xhtml"])
+let extraPage = auxRoot.appendingPathComponent("extra.xhtml")
+try plainPage.write(to: extraPage)
+let fullURL = tmp.appendingPathComponent("full.epub")
+try Zip.createStored(entries: auxFiles + [(source: extraPage, name: "extra.xhtml")], to: fullURL)
+let fullAux = try Epub.open(fileURL: fullURL, cacheDir: auxCache)
+assert(fullAux.chapters.map(\.url.lastPathComponent) == ["extra.xhtml", "p.xhtml"])
+try fm.removeItem(at: fullAux.chapters[0].url)
+let healedAux = try Epub.open(fileURL: fullURL, cacheDir: auxCache)
+assert(healedAux.toc.map(\.chapterIndex) == [0, 1])
+assert(healedAux.chapters.map(\.url.lastPathComponent) == ["extra.xhtml", "p.xhtml"])
+let missingMain = tmp.appendingPathComponent("missing-main.epub")
+try Zip.createStored(entries: Array(auxFiles.prefix(2)) + [(source: extraPage, name: "extra.xhtml")], to: missingMain)
+let failedCache = tmp.appendingPathComponent("missing-main-cache")
+let beforeFailure = try fm.contentsOfDirectory(atPath: tmp.path).sorted()
+do {
+    _ = try Epub.open(fileURL: missingMain, cacheDir: failedCache)
+    assertionFailure()
+} catch Epub.EpubError.invalidPackage {}
+let afterFailure = try fm.contentsOfDirectory(atPath: tmp.path).sorted()
+assert(beforeFailure == afterFailure)
+try fm.removeItem(at: auxRoot.appendingPathComponent("p.xhtml"))
+let publicRoot = auxRoot.standardizedFileURL
+let privateRoot = URL(fileURLWithPath: "/private" + publicRoot.path, isDirectory: true)
+for root in [publicRoot, privateRoot] where fm.fileExists(atPath: root.path) {
+    do {
+        _ = try Epub.parse(root: root)
+        assertionFailure()
+    } catch Epub.EpubError.invalidPackage {}
+}
 
 let streamed = tmp.appendingPathComponent("streamed.epub")
 let streamZip = Process()
@@ -411,6 +606,30 @@ try "<html><head><title>甘道夫传</title></head><body><p><span>甘</span>道�
 let searchChapters = [Epub.Chapter(title: "s", url: searchPage)]
 assert(Epub.search("甘道夫", in: searchChapters).map(\.occurrence) == [0, 1], "<title> 不算命中，被行内标签切开的词要算")
 assert(Epub.search("重点内容", in: searchChapters).count == 2, "跨 <b> 的词应该能搜到")
+let hiddenPage = """
+<p>甲<span hidden><span>秘密</span>秘密</span>乙<script>秘密</script>丙<style>秘密</style>丁</p>
+<div style="display: none"><p>秘密</p></div><p aria-hidden="TRUE">秘密</p>
+<p>co&shy;op&#173;erate<span style="visibility:hidden">秘密</span><br style="display:none"/>正文</p>
+<p><span title="a hidden word">目标</span><span style="font-family:'Song';display:none">秘密</span></p>
+<p style="visibility:hidden">秘密<span style="visibility:visible">可见</span>秘密</p>
+<p style="display:none"><span style="visibility:visible">秘密</span></p>
+<p hidden><span style="visibility:visible">秘密</span></p>
+<p aria-hidden="true"><span style="visibility:visible">秘密</span></p>
+"""
+assert(Epub.plainText(from: hiddenPage, tagReplacement: "").contains("甲乙丙丁"))
+assert(!Epub.plainText(from: hiddenPage, tagReplacement: "").contains("秘密"))
+assert(Epub.paragraphs(from: hiddenPage) == ["甲乙 丙 丁", "cooperate", "正文", "目标", "可见"])
+try Data(hiddenPage.utf8).write(to: searchPage)
+assert(Epub.search("目标", in: searchChapters).count == 1)
+assert(Epub.search("可见", in: searchChapters).count == 1)
+assert(Epub.search("秘密", in: searchChapters).isEmpty)
+let styledSpeech = """
+<style>.concealed{visibility:hidden} .omit {display:none}</style>
+<div class="concealed">暗<span>暗</span><span style="visibility:visible">可见</span>暗</div>
+<p>甲<span style="visibility:hidden">暗</span><span style="visibility:collapse">暗</span>乙<br style="display:none"/>丙</p>
+<div class="omit"><span style="visibility:visible">暗</span></div>
+"""
+assert(Epub.paragraphs(from: styledSpeech) == ["可见", "甲乙", "丙"])
 assert(Epub.search("纯文本书", in: txtBook.chapters).count == txtBook.chapters.count,
        "TXT 书搜书名：每章只有正文标题那一处，<title> 不算")
 assert(SearchJump(query: "a", occurrence: 0) != SearchJump(query: "a", occurrence: 0), "同一条结果连点两次也要能再跳")
@@ -466,8 +685,48 @@ let nestedNCX = NCXParser.parse(Data("""
 <navPoint id="d"><navLabel><text>后记</text></navLabel><content src="end.xhtml"/></navPoint>
 </navMap></ncx>
 """.utf8))
-assert(nestedNCX.map(\.href) == ["ch1.xhtml", "ch2.xhtml", "part1.xhtml", "end.xhtml"], "多级目录条目不全：\(nestedNCX)")
+assert(nestedNCX.map(\.href) == ["part1.xhtml", "ch1.xhtml", "ch2.xhtml", "end.xhtml"], "多级目录条目不全：\(nestedNCX)")
 assert(nestedNCX.first { $0.href == "part1.xhtml" }?.title == "第一卷 风起", "上级目录标题丢了")
+
+let tocItems = pageItem + """
+<item id="a" href="A/part%201.xhtml" media-type="application/xhtml+xml"/>
+<item id="b" href="B/part%201.xhtml" media-type="application/xhtml+xml"/>
+"""
+let tocSpine = #"<itemref idref="a"/><itemref idref="p"/><itemref idref="b"/>"#
+let tocPage = Data("<html><body><p id='一'>正文</p><p id='two'>正文</p></body></html>".utf8)
+let tocPages = ["A/part 1.xhtml": tocPage, "B/part 1.xhtml": tocPage,
+                "p.xhtml": Data("<html><body><h1>插页</h1></body></html>".utf8)]
+let navDocument = Data("""
+<html><body><nav type="toc">
+<a href="../A/part%201.xhtml#%E4%B8%80">第一节</a>
+<a href="../A/part%201.xhtml#two">第二节</a>
+<a href="../B/part%201.xhtml">第三节</a>
+<a href="https://example.invalid/part%201.xhtml">外链</a>
+</nav></body></html>
+""".utf8)
+let ncxDocument = Data("""
+<ncx><navMap>
+<navPoint><navLabel><text>第一节</text></navLabel><content src="../A/part%201.xhtml#%E4%B8%80"/>
+<navPoint><navLabel><text>第二节</text></navLabel><content src="../A/part%201.xhtml#two"/></navPoint></navPoint>
+<navPoint><navLabel><text>第三节</text></navLabel><content src="../B/part%201.xhtml"/></navPoint>
+</navMap></ncx>
+""".utf8)
+for (path, entry, xml) in [
+    ("toc/nav.xhtml", #"<item id="nav" href="toc/nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#, navDocument),
+    ("sub/menu.xhtml", #"<item id="nav" href="sub/menu.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#,
+     Data(String(decoding: navDocument, as: UTF8.self).replacingOccurrences(of: "../", with: "")
+         .replacingOccurrences(of: "<html>", with: #"<html><head><base href="../"/></head>"#).utf8)),
+    ("toc/book.ncx", #"<item id="ncx" href="toc/book.ncx" media-type="application/x-dtbncx+xml"/>"#, ncxDocument)
+] {
+    var pages = tocPages
+    pages[path] = xml
+    let root = try unpacked("mixed-" + path, manifest: tocItems + entry, spine: tocSpine, files: pages)
+    let indexed = try Epub.parse(root: root)
+    assert(indexed.chapters.map(\.title) == ["第一节 – 第二节", "插页", "第三节"])
+    assert(indexed.toc.map(\.title) == ["第一节", "第二节", "插页", "第三节"])
+    assert(indexed.toc.map(\.chapterIndex) == [0, 0, 1, 2])
+    assert(indexed.toc.map(\.anchor) == ["一", "two", nil, nil])
+}
 
 let pngBytes = Data(base64Encoded: pngBase64)!
 let coverPNG = #"<item id="img1" href="images/cover.png" media-type="image/png"/>"#
@@ -478,6 +737,7 @@ let coverCases: [(String, String, String, String?)] = [
     ("没有声明，按名字找", "", coverPNG + #"<item id="back" href="images/backcover.png" media-type="image/png"/>"#, "cover.png"),
     ("SVG 不能当封面", "", coverPNG + #"<item id="svg" href="cover.svg" media-type="image/svg+xml" properties="cover-image"/>"#, "cover.png"),
     ("没有封面", "", #"<item id="img1" href="images/map.png" media-type="image/png"/>"#, nil),
+    ("目录不能当封面", "", #"<item id="cov" href="images" media-type="image/png" properties="cover-image"/>"#, nil),
 ]
 for (index, (label, metadata, items, expected)) in coverCases.enumerated() {
     let root = try unpacked("cover\(index)", metadata: metadata, manifest: pageItem + items, spine: #"<itemref idref="p"/>"#,
@@ -509,11 +769,17 @@ let fontBook = try Epub.open(fileURL: noBook, cacheDir: fontRoot)
 assert(fontBook.chapters.count == 1, "只做字体混淆的书不能拦")
 
 let raceCache = tmp.appendingPathComponent("racecache")
-DispatchQueue.concurrentPerform(iterations: 8) { _ in _ = try? Epub.open(fileURL: epubURL, cacheDir: raceCache) }
-let raceBook = try Epub.open(fileURL: epubURL, cacheDir: raceCache)
+DispatchQueue.concurrentPerform(iterations: 8) { _ in
+    let opened = try? Epub.open(fileURL: epubURL, cacheDir: raceCache)
+    assert(opened?.chapters.map(\.title) == book.chapters.map(\.title))
+}
+let raceBook = try Epub.parse(root: raceCache)
 let raceFiles = try fm.subpathsOfDirectory(atPath: raceCache.path).count
 let cacheFiles = try fm.subpathsOfDirectory(atPath: cache.path).count
 assert(raceBook.chapters.count == 3, "并发打开后缓存坏了")
 assert(raceFiles == cacheFiles, "并发打开后缓存文件不全")
+let raceVersion = ContentFingerprint.version(of: raceBook.chapters[0].url)
+let ninth = try Epub.open(fileURL: epubURL, cacheDir: raceCache)
+assert(raceVersion != nil && raceVersion == ContentFingerprint.version(of: ninth.chapters[0].url))
 
 print("✅ 全部通过：解压 / EPUB 元数据 / spine 章节 / nav 目录 / 封面 / 缓存复用 / 路径穿越防护 / 书内搜索 / 时长估算 / TXT 转书 / 实体解码 / TXT 缓存自愈 / 超大条目防护 / 章节编码统一 UTF-8 / 朗读段落切分 / 章名兜底 / data descriptor / 书内路径越界防护 / TXT 控制字符 / 处理指令 / 搜索口径 / 编码识别 / spine 图片 / 多级目录 / 封面兜底 / DRM 识别 / 并发打开")

@@ -68,7 +68,13 @@ enum BackupService {
     @MainActor
     static func prepareExport(books: [Book], highlights: [Highlight]) throws -> ExportPlan {
         guard !books.isEmpty else { throw BackupError.noBooks }
-        try validateExportRecords(books: books, highlights: highlights)
+        guard books.count <= Manifest.maxBooks, highlights.count <= Manifest.maxHighlights else {
+            throw BackupError.archiveTooLarge
+        }
+        let manifest = Manifest(books: books.map(BookRecord.init),
+                                highlights: highlights.map(HighlightRecord.init),
+                                settings: SettingsRecord.current)
+        try validateManifest(manifest, invalid: .invalidExportData)
         Paths.ensure()
         var sourceFiles: [(source: URL, entryName: String)] = []
         for book in books {
@@ -88,10 +94,7 @@ enum BackupService {
                 sourceFiles.append((book.coverURL, "covers/\(book.bookID).png"))
             }
         }
-        return ExportPlan(manifest: Manifest(books: books.map(BookRecord.init),
-                                            highlights: highlights.map(HighlightRecord.init),
-                                            settings: SettingsRecord.current),
-                          sourceFiles: sourceFiles)
+        return ExportPlan(manifest: manifest, sourceFiles: sourceFiles)
     }
 
     /// 创建临时归档；调用方将 returned URL 交给 fileMover，让用户选保存位置。
@@ -114,12 +117,24 @@ enum BackupService {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(plan.manifest).write(to: manifestURL, options: .atomic)
+        var manifest = plan.manifest
+        var data = try encoder.encode(manifest)
+        if data.count > 10 * 1024 * 1024, manifest.version < Manifest.currentVersion,
+           data.count <= Zip.Limits.backup.maxManifestBytes {
+            manifest.version = Manifest.currentVersion
+            data = try encoder.encode(manifest)
+        }
+        guard data.count <= Zip.Limits.backup.maxManifestBytes else { throw BackupError.archiveTooLarge }
+        try data.write(to: manifestURL, options: .atomic)
 
         let entries = [(manifestURL, "manifest.json")] + plan.sourceFiles.map { ($0.source, $0.entryName) }
         let archiveBytes = try validateStoredBackupEntries(entries)
         try requireExportSpace(at: output.deletingLastPathComponent(), bytes: archiveBytes)
-        try Zip.createStored(entries: entries, to: output)
+        do {
+            try Zip.createStored(entries: entries, to: output, expectedDigests: manifest.sourceDigests)
+        } catch Zip.ZipError.corrupt {
+            throw BackupError.invalidExportData
+        }
         return output
     }
 
@@ -134,6 +149,8 @@ enum BackupService {
         do {
             manifestData = try Zip.readStoredEntry(archive, named: "manifest.json", limits: .backup,
                                                    allowingName: isBackupEntry)
+        } catch CocoaError.fileReadTooLarge {
+            throw BackupError.archiveTooLarge
         } catch Zip.ZipError.insufficientSpace {
             throw BackupError.insufficientSpace
         } catch {
@@ -151,7 +168,10 @@ enum BackupService {
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: true)
             do {
-                try Zip.extract(archive, to: stage, limits: .backup, allowingName: { allowedEntries.contains($0) })
+                try Zip.extract(archive, to: stage, limits: .backup, expectedDigests: manifest.sourceDigests,
+                                allowingName: { allowedEntries.contains($0) })
+            } catch CocoaError.fileReadTooLarge {
+                throw BackupError.archiveTooLarge
             } catch Zip.ZipError.insufficientSpace {
                 throw BackupError.insufficientSpace
             } catch {
@@ -159,14 +179,19 @@ enum BackupService {
             }
             try validate(manifest, in: stage)
 
-            let conflicts = manifest.books.filter {
-                existingBookIDs.contains($0.bookID) || fm.fileExists(atPath: Paths.books.appendingPathComponent(archiveName(for: $0.bookID, ext: $0.ext)).path)
-            }.count
+            let conflicts = manifest.books.filter { conflictsWithLibrary($0, bookIDs: existingBookIDs) }.count
             return RestorePreview(stagedDirectory: stage, manifest: manifest, conflictingBookCount: conflicts)
         } catch {
             try? fm.removeItem(at: stage)
             throw error
         }
+    }
+
+    private static func conflictsWithLibrary(_ book: BookRecord, bookIDs: Set<String>) -> Bool {
+        let fm = FileManager.default
+        return bookIDs.contains(book.bookID) ||
+            fm.fileExists(atPath: Paths.books.appendingPathComponent(archiveName(for: book.bookID, ext: book.ext)).path) ||
+            fm.fileExists(atPath: Paths.covers.appendingPathComponent("\(book.bookID).png").path)
     }
 
     /// 只在用户明确选择「恢复为副本」后 duplicateConflicts 传 true；默认绝不覆盖本地书。
@@ -176,22 +201,21 @@ enum BackupService {
                       context: ModelContext,
                       duplicateConflicts: Bool) async throws -> RestoreResult {
         let fm = FileManager.default
+        try RestoreRecovery.recoverOnce(in: context.container)
         // 用独立 context 写入，失败 rollback 时绝不能把书架页面里尚未保存的阅读进度一起撤掉。
         let restoreContext = ModelContext(context.container)
         restoreContext.autosaveEnabled = false
         let persistedBookIDs = Set(try restoreContext.fetch(FetchDescriptor<Book>()).map(\.bookID))
         let knownBookIDs = existingBookIDs.union(persistedBookIDs)
-        let runtimeConflictCount = preview.manifest.books.filter {
-            knownBookIDs.contains($0.bookID) || fm.fileExists(atPath: Paths.books.appendingPathComponent(archiveName(for: $0.bookID, ext: $0.ext)).path)
-        }.count
+        let runtimeConflictCount = preview.manifest.books.filter { conflictsWithLibrary($0, bookIDs: knownBookIDs) }.count
         guard runtimeConflictCount == 0 || duplicateConflicts else {
             throw BackupError.conflicts(runtimeConflictCount)
         }
-        try requireFreeSpace(for: preview)
+        Paths.ensure()
+        let restoreCovers = (try? BookFileIdentity(Paths.covers, directory: true)) != nil
+        try requireFreeSpace(for: preview, includeCovers: restoreCovers)
 
         var idMap: [String: String] = [:]
-        var copiedURLs: [URL] = []
-        var temporaryURLs: [URL] = []
         var insertedBooks: [Book] = []
         var insertedHighlights: [Highlight] = []
         var copiedCount = 0
@@ -201,7 +225,8 @@ enum BackupService {
         do {
             for record in preview.manifest.books {
                 let destinationID: String
-                if knownBookIDs.contains(record.bookID) || fm.fileExists(atPath: Paths.books.appendingPathComponent(archiveName(for: record.bookID, ext: record.ext)).path) {
+                if conflictsWithLibrary(record, bookIDs: knownBookIDs) {
+                    guard duplicateConflicts else { throw BackupError.conflicts(1) }
                     destinationID = UUID().uuidString
                     copiedCount += 1
                 } else {
@@ -211,24 +236,23 @@ enum BackupService {
                 let source = preview.stagedDirectory.appendingPathComponent("books", isDirectory: true)
                     .appendingPathComponent(archiveName(for: record.bookID, ext: record.ext))
                 let destination = Paths.books.appendingPathComponent(archiveName(for: destinationID, ext: record.ext))
-                copiedURLs.append(try await copyRecoveredFile(from: source, to: destination,
-                                                              temporaryURLs: &temporaryURLs, recovery: recovery,
-                                                              transaction: transaction, bookID: destinationID,
-                                                              ext: record.ext, cover: false))
+                try await copyRecoveredFile(from: source, to: destination, recovery: recovery,
+                                            transaction: transaction, bookID: destinationID,
+                                            ext: record.ext, cover: false, expectedDigest: record.sourceDigest)
 
                 let coverSource = preview.stagedDirectory.appendingPathComponent("covers", isDirectory: true)
                     .appendingPathComponent("\(record.bookID).png")
-                if fm.fileExists(atPath: coverSource.path) {
+                if restoreCovers, fm.fileExists(atPath: coverSource.path) {
                     let coverDestination = Paths.covers.appendingPathComponent("\(destinationID).png")
-                    copiedURLs.append(try await copyRecoveredFile(from: coverSource, to: coverDestination,
-                                                                  temporaryURLs: &temporaryURLs, recovery: recovery,
-                                                                  transaction: transaction, bookID: destinationID,
-                                                                  ext: record.ext, cover: true))
+                    try await copyRecoveredFile(from: coverSource, to: coverDestination, recovery: recovery,
+                                                transaction: transaction, bookID: destinationID,
+                                                ext: record.ext, cover: true)
                 }
 
                 let book = Book(bookID: destinationID, title: record.title, author: record.author,
                                 ext: record.ext, totalUnits: record.totalUnits, textLayout: record.textLayout ?? 0)
                 book.textTitle = record.textTitle ?? ""
+                book.sourceDigest = record.sourceDigest
                 book.addedAt = record.addedAt
                 book.lastOpenedAt = record.lastOpenedAt
                 book.chapterIndex = record.chapterIndex
@@ -252,22 +276,12 @@ enum BackupService {
                 insertedHighlights.append(highlight)
             }
             try restoreContext.save()
-        } catch let error as BackupError {
-            insertedHighlights.forEach(restoreContext.delete)
-            insertedBooks.forEach(restoreContext.delete)
-            restoreContext.rollback()
-            copiedURLs.forEach { try? fm.removeItem(at: $0) }
-            temporaryURLs.forEach { try? fm.removeItem(at: $0) }
-            if copiedURLs.allSatisfy({ !fm.fileExists(atPath: $0.path) }) { try? fm.removeItem(at: transaction) }
-            throw error
         } catch {
             insertedHighlights.forEach(restoreContext.delete)
             insertedBooks.forEach(restoreContext.delete)
             restoreContext.rollback()
-            copiedURLs.forEach { try? fm.removeItem(at: $0) }
-            temporaryURLs.forEach { try? fm.removeItem(at: $0) }
-            if copiedURLs.allSatisfy({ !fm.fileExists(atPath: $0.path) }) { try? fm.removeItem(at: transaction) }
-            throw BackupError.saveFailed
+            try? recovery.rollback(transaction)
+            throw error as? BackupError ?? BackupError.saveFailed
         }
 
         try? fm.removeItem(at: transaction)
@@ -283,35 +297,33 @@ enum BackupService {
     }
 
     @MainActor
-    private static func copyRecoveredFile(from source: URL, to destination: URL,
-                                          temporaryURLs: inout [URL], recovery: RestoreRecovery,
-                                          transaction: URL, bookID: String, ext: String, cover: Bool) async throws -> URL {
+    private static func copyRecoveredFile(from source: URL, to destination: URL, recovery: RestoreRecovery,
+                                          transaction: URL, bookID: String, ext: String, cover: Bool,
+                                          expectedDigest: String? = nil) async throws {
         let fm = FileManager.default
         guard !fm.fileExists(atPath: destination.path) else { throw BackupError.conflicts(1) }
         let temporary = transaction
             .appendingPathComponent(".restore-\(UUID().uuidString)")
-        temporaryURLs.append(temporary)
-        do {
-            try await Task.detached(priority: .utility) {
-                guard !FileManager.default.fileExists(atPath: temporary.path) else {
-                    throw BackupError.conflicts(1)
+        try await Task.detached(priority: .utility) {
+            guard !FileManager.default.fileExists(atPath: temporary.path) else {
+                throw BackupError.conflicts(1)
+            }
+            if let expectedDigest {
+                let input = try ContentFingerprint.Input(source)
+                guard try ContentFingerprint.copySnapshot(of: input, to: temporary) == expectedDigest else {
+                    throw BackupError.malformed
                 }
+            } else {
                 try FileManager.default.copyItem(at: source, to: temporary)
-            }.value
-            guard !fm.fileExists(atPath: destination.path) else { throw BackupError.conflicts(1) }
-            try recovery.record(transaction, bookID: bookID, ext: ext, cover: cover, temporary: temporary)
-            try fm.moveItem(at: temporary, to: destination)
-            temporaryURLs.removeAll { $0 == temporary }
-            return destination
-        } catch {
-            try? fm.removeItem(at: temporary)
-            temporaryURLs.removeAll { $0 == temporary }
-            throw error
-        }
+            }
+        }.value
+        if cover, (try? BookFileIdentity(Paths.covers, directory: true)) == nil { return }
+        guard !fm.fileExists(atPath: destination.path) else { throw BackupError.conflicts(1) }
+        try recovery.record(transaction, bookID: bookID, ext: ext, cover: cover, temporary: temporary)
+        try fm.moveItem(at: temporary, to: destination)
     }
 
     private static func validate(_ manifest: Manifest, in stage: URL) throws {
-        try validateManifest(manifest)
         var totalBytes: Int64 = 0
         let booksRoot = stage.appendingPathComponent("books", isDirectory: true).standardizedFileURL
         for book in manifest.books {
@@ -343,31 +355,41 @@ enum BackupService {
         return width * height <= 40_000_000
     }
 
-    private static func validateManifest(_ manifest: Manifest) throws {
-        guard manifest.version > 0, manifest.books.count <= 10_000,
-              manifest.highlights.count <= 100_000 else { throw BackupError.malformed }
+    private static func validateManifest(_ manifest: Manifest, invalid: BackupError = .malformed) throws {
+        guard manifest.version > 0, manifest.books.count <= Manifest.maxBooks,
+              manifest.highlights.count <= Manifest.maxHighlights else { throw invalid }
         var bookIDs = Set<String>()
+        var remainingBytes = Zip.Limits.backup.maxManifestBytes
         for book in manifest.books {
+            remainingBytes -= book.title.utf8.count + book.author.utf8.count + (book.textTitle?.utf8.count ?? 0)
+            guard remainingBytes >= 0 else { throw BackupError.archiveTooLarge }
+            if book.ext == "txt" {
+                let original = book.textTitle ?? ""
+                guard (original.isEmpty ? book.title : original).utf8.count <= 4_096 else { throw invalid }
+            }
+            if let digest = book.sourceDigest {
+                guard book.ext != "pdf", digest.utf8.count == 64 else { throw invalid }
+            }
             guard UUID(uuidString: book.bookID) != nil,
                   bookIDs.insert(book.bookID).inserted,
                   supportedExtensions.contains(book.ext),
-                  book.title.count <= 1_000, book.author.count <= 1_000,
                   book.totalUnits > 0, book.totalUnits <= 1_000_000,
                   (0...1_000_000).contains(book.chapterIndex), (0...1_000_000).contains(book.pdfPage),
                   book.scrollRatio.isFinite, (0...1).contains(book.scrollRatio),
                   (book.readingOffset ?? -1) >= -1,
-                  Book.textLayouts.contains(book.textLayout ?? 0),
-                  (book.textTitle ?? "").count <= 1_000 else { throw BackupError.malformed }
+                  Book.textLayouts.contains(book.textLayout ?? 0) else { throw invalid }
         }
         for mark in manifest.highlights {
+            remainingBytes -= mark.text.utf8.count + mark.colorRaw.utf8.count
+            guard remainingBytes >= 0 else { throw BackupError.archiveTooLarge }
             guard bookIDs.contains(mark.bookID), (mark.kind == "highlight" || mark.kind == "bookmark"),
                   (0...1_000_000).contains(mark.chapterIndex), (0...1_000_000).contains(mark.pageIndex),
                   mark.startOffset >= 0, mark.length >= 0,
                   mark.startOffset <= 50_000_000, mark.length <= 50_000_000,
                   mark.text.count <= 20_000, mark.scrollRatio.isFinite, (0...1).contains(mark.scrollRatio),
-                  (mark.bookmarkOffset ?? -1) >= -1 else { throw BackupError.malformed }
+                  (mark.bookmarkOffset ?? -1) >= -1 else { throw invalid }
         }
-        guard manifest.settings.isValid else { throw BackupError.malformed }
+        guard manifest.settings.isValid else { throw invalid }
     }
 
     private static func rejectUnexpectedFiles(in directory: URL, allowedNames: Set<String>) throws {
@@ -384,32 +406,7 @@ enum BackupService {
         }
     }
 
-    @MainActor
-    private static func validateExportRecords(books: [Book], highlights: [Highlight]) throws {
-        var bookIDs = Set<String>()
-        for book in books {
-            guard UUID(uuidString: book.bookID) != nil,
-                  bookIDs.insert(book.bookID).inserted,
-                  supportedExtensions.contains(book.ext),
-                  book.title.count <= 1_000, book.author.count <= 1_000,
-                  book.totalUnits > 0, book.totalUnits <= 1_000_000,
-                  (0...1_000_000).contains(book.chapterIndex), (0...1_000_000).contains(book.pdfPage),
-                  book.scrollRatio.isFinite, (0...1).contains(book.scrollRatio),
-                  book.readingOffset >= -1,
-                  Book.textLayouts.contains(book.textLayout),
-                  book.textTitle.count <= 1_000 else { throw BackupError.invalidExportData }
-        }
-        for mark in highlights {
-            guard bookIDs.contains(mark.bookID), (mark.kind == "highlight" || mark.kind == "bookmark"),
-                  (0...1_000_000).contains(mark.chapterIndex), (0...1_000_000).contains(mark.pageIndex),
-                  mark.startOffset >= 0, mark.length >= 0,
-                  mark.startOffset <= 50_000_000, mark.length <= 50_000_000,
-                  mark.text.count <= 20_000, mark.scrollRatio.isFinite, (0...1).contains(mark.scrollRatio),
-                  mark.bookmarkOffset >= -1 else { throw BackupError.invalidExportData }
-        }
-    }
-
-    private static func requireFreeSpace(for preview: RestorePreview) throws {
+    private static func requireFreeSpace(for preview: RestorePreview, includeCovers: Bool) throws {
         let fm = FileManager.default
         var requiredBytes = 0
         for book in preview.manifest.books {
@@ -417,7 +414,7 @@ enum BackupService {
                 .appendingPathComponent(archiveName(for: book.bookID, ext: book.ext))
             let cover = preview.stagedDirectory.appendingPathComponent("covers", isDirectory: true)
                 .appendingPathComponent("\(book.bookID).png")
-            for file in [source, cover] where fm.fileExists(atPath: file.path) {
+            for file in includeCovers ? [source, cover] : [source] where fm.fileExists(atPath: file.path) {
                 let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                 let (next, overflow) = requiredBytes.addingReportingOverflow(size)
                 guard !overflow else { throw BackupError.insufficientSpace }
@@ -491,17 +488,34 @@ enum BackupService {
 private extension BackupService {
     struct Manifest: Codable {
         static let formatName = "stillread-backup"
-        static let currentVersion = 2
+        static let currentVersion = 3
+        static let maxBooks = 10_000
+        static let maxHighlights = 100_000
         let format: String
-        let version: Int
+        var version: Int
         let createdAt: Date
         let books: [BookRecord]
         let highlights: [HighlightRecord]
         let settings: SettingsRecord
 
+        var sourceDigests: [String: String] {
+            var digests: [String: String] = [:]
+            for book in books where book.sourceDigest != nil {
+                digests["books/\(archiveName(for: book.bookID, ext: book.ext))"] = book.sourceDigest
+            }
+            return digests
+        }
+
         init(books: [BookRecord], highlights: [HighlightRecord], settings: SettingsRecord) {
             self.format = Self.formatName
-            self.version = books.contains { $0.textLayout != nil || $0.textTitle != nil } ? Self.currentVersion : 1
+            if books.contains(where: {
+                ($0.textLayout ?? 0) > 1 || $0.title.count > 1_000 || $0.author.count > 1_000 ||
+                ($0.textTitle?.count ?? 0) > 1_000
+            }) {
+                self.version = Self.currentVersion
+            } else {
+                self.version = books.contains { $0.textLayout != nil || $0.textTitle != nil } ? 2 : 1
+            }
             self.createdAt = Date()
             self.books = books
             self.highlights = highlights
@@ -523,6 +537,7 @@ private extension BackupService {
         let totalUnits: Int
         let textLayout: Int?
         let textTitle: String?
+        let sourceDigest: String?
 
         init(_ book: Book) {
             bookID = book.bookID
@@ -533,11 +548,12 @@ private extension BackupService {
             lastOpenedAt = book.lastOpenedAt
             chapterIndex = book.chapterIndex
             scrollRatio = book.scrollRatio
-            readingOffset = book.readingOffset >= 0 ? book.readingOffset : nil
+            readingOffset = book.readingOffset == -1 ? nil : book.readingOffset
             pdfPage = book.pdfPage
             totalUnits = book.totalUnits
             textLayout = book.textLayout == 0 ? nil : book.textLayout
             textTitle = book.textTitle.isEmpty ? nil : book.textTitle
+            sourceDigest = book.format.readsLikeEpub && book.sourceDigest?.isEmpty == false ? book.sourceDigest : nil
         }
     }
 
@@ -564,7 +580,7 @@ private extension BackupService {
             startOffset = highlight.startOffset
             length = highlight.length
             colorRaw = highlight.colorRaw
-            bookmarkOffset = highlight.bookmarkOffset >= 0 ? highlight.bookmarkOffset : nil
+            bookmarkOffset = highlight.bookmarkOffset == -1 ? nil : highlight.bookmarkOffset
             createdAt = highlight.createdAt
         }
     }

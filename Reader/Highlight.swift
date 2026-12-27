@@ -47,6 +47,80 @@ final class Highlight {
     var domID: String { "\(chapterIndex)-\(startOffset)-\(length)" }
 }
 
+@MainActor
+enum MarkStore {
+    private static let newestFirst = [
+        SortDescriptor(\Highlight.createdAt, order: .reverse),
+        SortDescriptor(\Highlight.text), SortDescriptor(\Highlight.colorRaw)
+    ]
+
+    static func latestHighlights(in marks: [Highlight]) -> [Highlight] {
+        var seen = Set<String>()
+        return marks.filter { !$0.isBookmark }.sorted(using: newestFirst)
+            .filter { seen.insert("\($0.domID)-\($0.text)").inserted }
+    }
+
+    static func chapterHighlights(in marks: [Highlight], chapter: Int) -> [Highlight] {
+        var seen = Set<String>()
+        return marks.filter { !$0.isBookmark && $0.chapterIndex == chapter }.sorted(using: newestFirst)
+            .filter { seen.insert($0.domID).inserted }
+    }
+
+    static func insert(_ mark: Highlight, in context: ModelContext) throws {
+        try update(mark, in: context, inserting: true) { writer, matches in
+            if matches.isEmpty { writer.insert(mark) }
+            matches.dropFirst().forEach(writer.delete)
+        }
+    }
+
+    static func delete(_ mark: Highlight, in context: ModelContext,
+                       save: ((ModelContext) throws -> Void)? = nil) throws {
+        try update(mark, in: context, save: save) { writer, matches in
+            matches.forEach(writer.delete)
+        }
+    }
+
+    static func setColor(_ color: HLColor, for mark: Highlight, in context: ModelContext) throws {
+        try update(mark, in: context) { writer, matches in
+            matches.first?.colorRaw = color.rawValue
+            matches.dropFirst().forEach(writer.delete)
+        }
+    }
+
+    private static func update(_ mark: Highlight, in context: ModelContext,
+                               inserting: Bool = false,
+                               save: ((ModelContext) throws -> Void)? = nil,
+                               edit: (ModelContext, [Highlight]) -> Void) throws {
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        let book = mark.bookID, kind = mark.kind, chapter = mark.chapterIndex, page = mark.pageIndex
+        let start = mark.startOffset, length = mark.length
+        let descriptor = FetchDescriptor<Highlight>(predicate: #Predicate {
+            $0.bookID == book && $0.kind == kind && $0.chapterIndex == chapter &&
+            $0.pageIndex == page && $0.startOffset == start && $0.length == length
+        }, sortBy: newestFirst)
+        let records = try writer.fetch(descriptor)
+        let legacyPrefix = inserting && !mark.isBookmark && length > 500 &&
+            mark.text.utf16.count == length && mark.text.count > 500 ? String(mark.text.prefix(500)) : nil
+        let matches = records.filter {
+            if !mark.isBookmark { return $0.text == mark.text || $0.text == legacyPrefix }
+            return $0.bookmarkOffset == mark.bookmarkOffset && $0.scrollRatio == mark.scrollRatio
+        }
+        if inserting, !mark.isBookmark, let existing = matches.first {
+            if existing.text == legacyPrefix { existing.text = mark.text }
+            if existing !== records.first { existing.createdAt = mark.createdAt }
+        }
+        edit(writer, matches)
+        guard writer.hasChanges else { return }
+        do {
+            if let save { try save(writer) } else { try writer.save() }
+        } catch {
+            writer.rollback()
+            throw error
+        }
+    }
+}
+
 enum HLColor: String, CaseIterable, Identifiable {
     case yellow, green, blue, pink
 
@@ -113,16 +187,22 @@ let highlightUserScript = """
     return document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
   }
 
-  NS.selection = function () {
+  function selectedRange() {
     var s = window.getSelection();
     if (!s || s.rangeCount === 0 || s.isCollapsed) return null;
-    var r = s.getRangeAt(0);
-    var text = r.toString();
-    if (!text.trim()) return null;
+    return s.getRangeAt(0);
+  }
+
+  NS.selection = function (r = selectedRange()) {
+    if (!r) return null;
     var pre = document.createRange();
     pre.selectNodeContents(document.body);
     try { pre.setEnd(r.startContainer, r.startOffset); } catch (e) { return null; }
-    return { text: text, start: pre.toString().length, length: text.length };
+    var start = pre.toString().length, length = r.toString().length;
+    var text = textParts(start, length).map(function (p) {
+      return p[0].nodeValue.slice(p[1], p[2]);
+    }).join('').replace(/\\u00ad/g, '');
+    return text.trim() ? { text: text, start: start, length: length } : null;
   };
 
   // 选区记在 JS 这边：用户点原生按钮那一下会把网页选区清掉，
@@ -130,20 +210,23 @@ let highlightUserScript = """
   NS.pending = null;
 
   function report() {
-    var s = NS.selection();
-    NS.pending = s;
+    var s = selectedRange() && NS.pending;
+    if (!s) NS.pending = null;
     window.webkit.messageHandlers.reader.postMessage({ kind: 'sel', has: !!s });
   }
 
   document.addEventListener('selectionchange', function () {
+    var r = selectedRange();
+    if (r) NS.pending = NS.selection(r);
     clearTimeout(NS._t);
     NS._t = setTimeout(report, 250);
   });
 
   /// 把记下来的选区交给 Swift 存库
   NS.commit = function () {
-    var s = NS.pending;
+    var r = selectedRange(), s = r ? NS.selection(r) : NS.pending;
     if (!s) return;
+    clearTimeout(NS._t);
     NS.pending = null;
     window.webkit.messageHandlers.reader.postMessage({
       kind: 'add', text: s.text, start: s.start, length: s.length
@@ -153,27 +236,47 @@ let highlightUserScript = """
     window.webkit.messageHandlers.reader.postMessage({ kind: 'sel', has: false });
   };
 
-  NS.apply = function (start, len, color, id) {
-    if (document.querySelector('mark[data-hl-id="' + id + '"]')) return;
+  function hidden(node) {
+    var visible = false;
+    for (var el = node.parentElement; el; el = el.parentElement) {
+      if (el.matches('script,style,[hidden],[aria-hidden="true" i]')) return true;
+      var style = el.style;
+      if (!style) continue;
+      if (style.display === 'none') return true;
+      if (style.visibility === 'visible') visible = true;
+      if (!visible && (style.visibility === 'hidden' || style.visibility === 'collapse')) return true;
+    }
+    return false;
+  }
+
+  function textParts(start, len) {
     var end = start + len, w = textWalker(), pos = 0, n, parts = [];
     while ((n = w.nextNode())) {
       var nlen = n.nodeValue.length;
       var a = Math.max(start - pos, 0), b = Math.min(end - pos, nlen);
-      if (b > a) parts.push([n, a, b]);
+      if (b > a && !hidden(n)) parts.push([n, a, b]);
       pos += nlen;
       if (pos >= end) break;
     }
+    return parts;
+  }
+
+  NS.apply = function (start, len, color, id) {
+    if (id && document.querySelector('mark[data-hl-id="' + id + '"]')) return;
+    var parts = textParts(start, len), marks = [];
     // 选区跨了几个文本节点就分段包
     for (var i = 0; i < parts.length; i++) {
       var node = parts[i][0], a2 = parts[i][1], b2 = parts[i][2];
       if (b2 < node.nodeValue.length) node.splitText(b2);
       if (a2 > 0) node = node.splitText(a2);
-      var m = document.createElement('mark');
-      m.setAttribute('data-hl-id', id);
-      m.setAttribute('style', 'background:' + color + ';color:inherit;border-radius:2px;');
+      var m = document.createElementNS('http://www.w3.org/1999/xhtml', 'mark');
+      if (id) m.setAttribute('data-hl-id', id);
+      m.setAttribute('style', 'background:' + color + ';color:' + (id ? 'inherit' : '#1c1c1e') + ';border-radius:2px;');
       node.parentNode.replaceChild(m, node);
       m.appendChild(node);
+      marks.push(m);
     }
+    return marks;
   };
 
   function unwrap(m) {
@@ -209,55 +312,72 @@ let highlightUserScript = """
     return id;
   };
 
+  function fold(ch) {
+    if (ch.charCodeAt(0) < 128 || ch === 'ı') return ch.toLowerCase();
+    return ch.toLowerCase().toUpperCase().toLowerCase().normalize('NFD');
+  }
+
   /// 把整章文本按"折叠连续空白"拼成一个串，同时记下每个字符对应的 DOM 位置。
   /// 这样跟 Swift 侧 plainText 的口径完全一样，「第几次出现」两边数出来必然一致；
   /// 逐个文本节点单独搜的老办法会因为跨节点、连续空白而错位
-  function flatten() {
-    var w = textWalker(), chars = [], map = [], node;
+  function flatten(skip) {
+    var w = textWalker(), chars = [], map = [], node, pos = 0, folded = 0, visible = 0, from = 0;
     while ((node = w.nextNode())) {
-      var s = node.nodeValue;
-      for (var i = 0; i < s.length; i++) {
-        if (/\\s/.test(s[i])) {
-          if (chars.length && chars[chars.length - 1] === ' ') continue;
-          chars.push(' ');
-        } else {
-          chars.push(s[i]);
+      if (hidden(node)) { pos += node.length; continue; }
+      for (var ch of node.nodeValue) {
+        if (ch === '\\u00ad') { pos++; continue; }
+        var value = /\\s/.test(ch) ? ' ' : fold(ch);
+        if (value !== ' ' || chars[chars.length - 1] !== ' ') {
+          if (!/\\p{M}/u.test(ch)) map[folded] = pos;
+          chars.push(value);
+          folded += value.length;
+          visible += ch.length;
+          if (visible <= skip) from = folded;
         }
-        map.push({ node: node, offset: i });
+        pos += ch.length;
       }
     }
-    return { text: chars.join(''), map: map };
+    map[folded] = pos;
+    return { text: chars.join(''), map: map, from: from };
+  }
+
+  function setFlash(start, len) {
+    var selection = NS.selection();
+    clearTimeout(NS.flashTimer);
+    if (NS.flash) NS.flash.forEach(unwrap);
+    NS.flash = len ? NS.apply(start, len, '#FFD54F') : null;
+    if (!selection) return;
+    var parts = textParts(selection.start, selection.length);
+    if (!parts.length) return;
+    var first = parts[0], last = parts[parts.length - 1];
+    window.getSelection().setBaseAndExtent(first[0], first[1], last[0], last[2]);
   }
 
   /// 跳到本章第 n 次出现 q 的地方（n 从 0 起），滚过去并黄闪一下
-  NS.findNth = function (q, n) {
+  NS.findNth = function (q, n, fromEnd, skip = 0) {
     if (!q) return false;
-    var flat = flatten();
-    var hay = flat.text.toLowerCase();
-    var needle = q.replace(/\\s+/g, ' ').toLowerCase();
+    var flat = flatten(skip);
+    var hay = flat.text;
+    var needle = Array.from(q.replace(/\\s+/g, ' '), fold).join('');
     if (!needle) return false;
-    var at = -1, from = 0, count = 0;
-    while ((at = hay.indexOf(needle, from)) !== -1) {
-      if (count === n) break;
+    var at = -1, from = fromEnd ? hay.length : flat.from, count = 0;
+    while ((at = fromEnd ? hay.lastIndexOf(needle, from) : hay.indexOf(needle, from)) !== -1) {
+      if (flat.map[at] === undefined || flat.map[at + needle.length] === undefined) {
+        if (fromEnd && at === 0) return false;
+        from = fromEnd ? at - 1 : at + 1;
+        continue;
+      }
+      if (fromEnd || count === n) break;
       count++;
       from = at + needle.length;
     }
     if (at === -1) return false;
-    var startPos = flat.map[at];
-    var endPos = flat.map[Math.min(at + needle.length - 1, flat.map.length - 1)];
-    if (!startPos || !endPos) return false;
-    var r = document.createRange();
-    r.setStart(startPos.node, startPos.offset);
-    r.setEnd(endPos.node, Math.min(endPos.node.nodeValue.length, endPos.offset + 1));
-    var top = r.getBoundingClientRect().top;
+    var start = flat.map[at], end = flat.map[at + needle.length];
+    setFlash(start, end - start);
+    if (!NS.flash || !NS.flash.length) return false;
+    var top = NS.flash[0].getBoundingClientRect().top;
     window.scrollTo(0, Math.max(0, window.scrollY + top - window.innerHeight * 0.3));
-    var flash = document.createElement('mark');
-    flash.setAttribute('style', 'background:#FFD54F;color:inherit;transition:background 1.2s;');
-    try { r.surroundContents(flash); } catch (e) { return true; }
-    setTimeout(function () {
-      flash.style.background = 'transparent';
-      setTimeout(function () { unwrap(flash); }, 1300);
-    }, 900);
+    NS.flashTimer = setTimeout(setFlash, 900);
     return true;
   };
 
